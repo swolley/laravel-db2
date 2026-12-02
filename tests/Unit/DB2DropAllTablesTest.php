@@ -3,11 +3,12 @@
 namespace Tests\Unit;
 
 use Easi\DB2\Database\DB2Connection;
+use LogicException;
 use Tests\Unit\Helpers\FakePDO;
 
-function makeSchemaConnection(FakePDO $pdo): DB2Connection
+function makeSchemaConnection(FakePDO $pdo, string $driver = 'db2_ibmi_odbc'): DB2Connection
 {
-    return new DB2Connection($pdo, 'TESTDB', '', ['driver' => 'db2_ibmi_odbc', 'schema' => 'test']);
+    return new DB2Connection($pdo, 'TESTDB', '', ['driver' => $driver, 'schema' => 'test']);
 }
 
 function fakeCatalog(): FakePDO
@@ -128,3 +129,38 @@ it('leaves the Db2 for i catalog views and system tables of the schema alone', f
         ->and($viewQuery)->toContain("system_table = 'N'")
         ->and($viewQuery)->not->toContain('qsys2.sysviews');
 });
+
+it('reads the Db2 for i catalog on both IBM i drivers', function (string $driver) {
+    $pdo = fakeCatalog();
+    $schema = makeSchemaConnection($pdo, $driver)->getSchemaBuilder();
+    $schema->dropAllTables();
+    $schema->dropAllViews();
+
+    expect(executedStatements($pdo))->toHaveCount(7)
+        ->and(executedStatements($pdo)[0])->toBe('alter table TEST.orders drop constraint orders_customer_fk');
+})->with(['db2_ibmi_odbc', 'db2_ibmi_ibm']);
+
+it('keeps the information_schema table list and drops no foreign key on z/OS and Db2 LUW', function (string $driver) {
+    $pdo = new FakePDO();
+    $pdo->resultsByQuery = [
+        'information_schema.tables' => [
+            (object) ['00001' => 'TEST.orders'],
+        ],
+    ];
+
+    makeSchemaConnection($pdo, $driver)->getSchemaBuilder()->dropAllTables();
+
+    $tableQuery = collect($pdo->preparedQueries)->first(fn (string $sql): bool => str_contains($sql, 'information_schema.tables'));
+
+    expect($tableQuery)->toContain("table_type = 'BASE TABLE'")
+        ->and(implode("\n", $pdo->preparedQueries))->not->toContain('qsys2.')
+        ->and(executedStatements($pdo))->toBe(['drop table TEST.orders']);
+})->with(['db2_zos_odbc', 'db2_expressc_odbc']);
+
+it('leaves dropAllViews unsupported on z/OS and Db2 LUW', function (string $driver) {
+    $pdo = new FakePDO();
+
+    expect(fn () => makeSchemaConnection($pdo, $driver)->getSchemaBuilder()->dropAllViews())
+        ->toThrow(LogicException::class, 'This database driver does not support dropping all views.')
+        ->and($pdo->preparedQueries)->toBe([]);
+})->with(['db2_zos_odbc', 'db2_expressc_odbc']);

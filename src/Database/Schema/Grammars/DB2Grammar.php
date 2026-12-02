@@ -1248,14 +1248,28 @@ EOT;
     }
 
     /**
-     * Compile the SQL needed to retrieve all base table names of a schema.
+     * Compile the SQL needed to retrieve all table names.
      *
-     * Reads the Db2 for i catalog. Views, logical files, aliases and
-     * materialized query tables are excluded. One binding: the schema.
+     * Used by z/OS and Db2 LUW. Db2 for i uses compileGetAllIbmiTables(). One binding: the schema, upper-cased.
      *
      * @return string
      */
     public function compileGetAllTables(): string
+    {
+        return 'select trim(table_schema) || \'.\' || trim(table_name)
+                from information_schema.tables
+                where table_schema = ? and table_type = \'BASE TABLE\'';
+    }
+
+    /**
+     * Compile the SQL needed to retrieve all base table names of a Db2 for i schema.
+     *
+     * Reads the Db2 for i catalog, so only the IBM i drivers use it. Views, logical files, aliases and
+     * materialized query tables are excluded. One binding: the schema.
+     *
+     * @return string
+     */
+    public function compileGetAllIbmiTables(): string
     {
         return 'select trim(table_schema) || \'.\' || trim(table_name)
                 from qsys2.systables
@@ -1263,14 +1277,14 @@ EOT;
     }
 
     /**
-     * Compile the SQL needed to retrieve all view names of a schema.
+     * Compile the SQL needed to retrieve all view names of a Db2 for i schema.
      *
-     * One binding: the schema. Read from SYSTABLES, not SYSVIEWS, so the catalog views Db2 for i creates
+     * Reads the Db2 for i catalog, so only the IBM i drivers use it. One binding: the schema. Read from SYSTABLES, not SYSVIEWS, so the catalog views Db2 for i creates
      * in every SQL schema (SYSCST, SYSKEYCST, ...; SYSTEM_TABLE = 'Y') are left alone.
      *
      * @return string
      */
-    public function compileGetAllViews(): string
+    public function compileGetAllIbmiViews(): string
     {
         return 'select trim(table_schema) || \'.\' || trim(table_name)
                 from qsys2.systables
@@ -1278,13 +1292,13 @@ EOT;
     }
 
     /**
-     * Compile the SQL needed to retrieve all foreign keys of a schema.
+     * Compile the SQL needed to retrieve all foreign keys of a Db2 for i schema.
      *
-     * One binding: the schema.
+     * Reads the Db2 for i catalog, so only the IBM i drivers use it. One binding: the schema.
      *
      * @return string
      */
-    public function compileGetAllForeignKeys(): string
+    public function compileGetAllIbmiForeignKeys(): string
     {
         return 'select trim(constraint_schema) as constraint_schema,
                        trim(constraint_name) as constraint_name,
