@@ -1259,21 +1259,22 @@ EOT;
     {
         return 'select trim(table_schema) || \'.\' || trim(table_name)
                 from qsys2.systables
-                where table_schema = ? and table_type in (\'T\', \'P\')';
+                where table_schema = ? and table_type in (\'T\', \'P\') and system_table = \'N\'';
     }
 
     /**
      * Compile the SQL needed to retrieve all view names of a schema.
      *
-     * One binding: the schema.
+     * One binding: the schema. Read from SYSTABLES, not SYSVIEWS, so the catalog views Db2 for i creates
+     * in every SQL schema (SYSCST, SYSKEYCST, ...; SYSTEM_TABLE = 'Y') are left alone.
      *
      * @return string
      */
     public function compileGetAllViews(): string
     {
         return 'select trim(table_schema) || \'.\' || trim(table_name)
-                from qsys2.sysviews
-                where table_schema = ?';
+                from qsys2.systables
+                where table_schema = ? and table_type = \'V\' and system_table = \'N\'';
     }
 
     /**

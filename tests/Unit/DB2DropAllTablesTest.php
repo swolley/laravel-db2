@@ -18,12 +18,12 @@ function fakeCatalog(): FakePDO
             (object) ['constraint_schema' => 'TEST', 'constraint_name' => 'orders_customer_fk', 'table_schema' => 'TEST', 'table_name' => 'orders'],
             (object) ['constraint_schema' => 'TEST', 'constraint_name' => 'products_parent_fk', 'table_schema' => 'TEST', 'table_name' => 'products'],
         ],
-        'qsys2.systables' => [
+        "table_type in ('T', 'P')" => [
             (object) ['00001' => 'TEST.orders'],
             (object) ['00001' => 'TEST.customers'],
             (object) ['00001' => 'TEST.products'],
         ],
-        'qsys2.sysviews' => [
+        "table_type = 'V'" => [
             (object) ['00001' => 'TEST.order_lines'],
             (object) ['00001' => 'TEST.product_stock'],
         ],
@@ -95,10 +95,10 @@ it('reads the catalog whatever case PDO gives the column names', function () {
         'qsys2.syscst' => [
             (object) ['CONSTRAINT_SCHEMA' => 'TEST', 'CONSTRAINT_NAME' => 'orders_customer_fk', 'TABLE_SCHEMA' => 'TEST', 'TABLE_NAME' => 'orders'],
         ],
-        'qsys2.systables' => [
+        "table_type in ('T', 'P')" => [
             (object) ['TABLE_NAME' => 'TEST.orders'],
         ],
-        'qsys2.sysviews' => [
+        "table_type = 'V'" => [
             (object) ['VIEW_NAME' => 'TEST.order_lines'],
         ],
     ];
@@ -112,4 +112,19 @@ it('reads the catalog whatever case PDO gives the column names', function () {
         'drop table TEST.orders',
         'drop view TEST.order_lines',
     ]);
+});
+
+it('leaves the Db2 for i catalog views and system tables of the schema alone', function () {
+    $pdo = fakeCatalog();
+    $schema = makeSchemaConnection($pdo)->getSchemaBuilder();
+    $schema->dropAllTables();
+    $schema->dropAllViews();
+
+    $tableQuery = collect($pdo->preparedQueries)->first(fn (string $sql): bool => str_contains($sql, "table_type in ('T', 'P')"));
+    $viewQuery = collect($pdo->preparedQueries)->first(fn (string $sql): bool => str_contains($sql, "table_type = 'V'"));
+
+    expect($tableQuery)->toContain("system_table = 'N'")
+        ->and($viewQuery)->toContain('qsys2.systables')
+        ->and($viewQuery)->toContain("system_table = 'N'")
+        ->and($viewQuery)->not->toContain('qsys2.sysviews');
 });
