@@ -88,3 +88,28 @@ it('reads the catalog of the default schema only', function () {
         expect($values)->toBe(['TEST']);
     }
 });
+
+it('reads the catalog whatever case PDO gives the column names', function () {
+    $pdo = new FakePDO();
+    $pdo->resultsByQuery = [
+        'qsys2.syscst' => [
+            (object) ['CONSTRAINT_SCHEMA' => 'TEST', 'CONSTRAINT_NAME' => 'orders_customer_fk', 'TABLE_SCHEMA' => 'TEST', 'TABLE_NAME' => 'orders'],
+        ],
+        'qsys2.systables' => [
+            (object) ['TABLE_NAME' => 'TEST.orders'],
+        ],
+        'qsys2.sysviews' => [
+            (object) ['VIEW_NAME' => 'TEST.order_lines'],
+        ],
+    ];
+
+    $schema = makeSchemaConnection($pdo)->getSchemaBuilder();
+    $schema->dropAllTables();
+    $schema->dropAllViews();
+
+    expect(executedStatements($pdo))->toBe([
+        'alter table TEST.orders drop constraint orders_customer_fk',
+        'drop table TEST.orders',
+        'drop view TEST.order_lines',
+    ]);
+});

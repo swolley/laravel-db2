@@ -95,10 +95,7 @@ class Builder extends \Illuminate\Database\Schema\Builder
             $this->grammar->compileGetAllTables(),
             [strtoupper($this->connection->getDefaultSchema())]
         );
-        return array_map(function($tableObject) {
-            $tableObject = (array)$tableObject;
-            return $tableObject['00001'];
-        }, $list);
+        return array_map(fn ($tableObject): string => $this->firstColumn($tableObject), $list);
     }
 
     /**
@@ -115,7 +112,7 @@ class Builder extends \Illuminate\Database\Schema\Builder
         // Foreign keys first, so that table order and self-references do not matter.
         $foreignKeys = $this->connection->select($this->grammar->compileGetAllForeignKeys(), [$schema]);
         foreach ($foreignKeys as $foreignKey) {
-            $foreignKey = (array) $foreignKey;
+            $foreignKey = array_change_key_case((array) $foreignKey, CASE_LOWER);
             $this->connection->statement($this->grammar->compileDropConstraint(
                 $foreignKey['table_schema'],
                 $foreignKey['table_name'],
@@ -143,8 +140,23 @@ class Builder extends \Illuminate\Database\Schema\Builder
         );
 
         foreach ($views as $view) {
-            $view = (array) $view;
-            $this->connection->statement($this->grammar->compileDropView($view['00001']));
+            $this->connection->statement($this->grammar->compileDropView($this->firstColumn($view)));
         }
+    }
+
+    /**
+     * Read the only column of a catalog row.
+     *
+     * Db2 for i names an unaliased expression `00001`, and PDO::ATTR_CASE may change the case of an alias,
+     * so the value is taken by position rather than by name.
+     *
+     * @param  object|array  $row
+     * @return string
+     */
+    private function firstColumn(object|array $row): string
+    {
+        $values = array_values((array) $row);
+
+        return (string) $values[0];
     }
 }
