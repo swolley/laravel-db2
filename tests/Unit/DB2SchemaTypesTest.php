@@ -2,11 +2,25 @@
 
 namespace Tests\Unit;
 
+use Easi\DB2\Database\DB2Connection;
 use Easi\DB2\Database\Schema\Blueprint;
+use Tests\Unit\Helpers\FakePDO;
+
+function typesTestConnection(): DB2Connection
+{
+    $connection = new DB2Connection(new FakePDO(), 'TESTDB', '', [
+        'driver' => 'db2_ibmi_odbc',
+        'schema' => 'test',
+    ]);
+
+    $connection->useDefaultSchemaGrammar();
+
+    return $connection;
+}
 
 function typesSql(callable $define): string
 {
-    $blueprint = new Blueprint(blueprintTestConnection(), 'products', function (Blueprint $table) use ($define) {
+    $blueprint = new Blueprint(typesTestConnection(), 'products', function (Blueprint $table) use ($define) {
         $table->create();
         $define($table);
     });
