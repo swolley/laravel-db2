@@ -251,6 +251,73 @@ class DB2ExpressCGrammar extends DB2Grammar
     }
 
     /**
+     * Compile a unique key command.
+     *
+     * LUW refuses a unique constraint over a nullable column (SQL0542N), which Db2 for i accepts. When the
+     * blueprint declares one of the key columns nullable, the key becomes a unique index, which takes
+     * nullable columns and counts nulls as equal values. Otherwise it stays a unique constraint, the only
+     * form a foreign key can reference on LUW (SQL0573N).
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $command
+     * @return string
+     */
+    public function compileUnique(Blueprint $blueprint, Fluent $command): string
+    {
+        if (!$this->hasNullableColumn($blueprint, $command->columns)) {
+            return parent::compileUnique($blueprint, $command);
+        }
+
+        return preg_replace('/^create index /', 'create unique index ', $this->compileIndex($blueprint, $command));
+    }
+
+    /**
+     * Compile a drop unique key command.
+     *
+     * The key is a unique constraint or a unique index (see compileUnique()), which LUW drops with different
+     * statements. The compound statement looks the name up in SYSCAT.TABCONST and runs the matching one.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $command
+     * @return string
+     */
+    public function compileDropUnique(Blueprint $blueprint, Fluent $command): string
+    {
+        $table = $this->wrapTable($blueprint);
+        $segments = explode('.', $this->connection->getTablePrefix() . $blueprint->getTable());
+        $schema = count($segments) > 1 ? $this->quoteString(strtoupper($segments[0])) : 'current schema';
+        $index = $command->index;
+
+        return sprintf(
+            'begin if exists (select 1 from syscat.tabconst where tabschema = %s and tabname = %s and constname = %s) '
+            . 'then execute immediate %s; else execute immediate %s; end if; end',
+            $schema,
+            $this->quoteString(strtoupper(end($segments))),
+            $this->quoteString(strtoupper($index)),
+            $this->quoteString("alter table {$table} drop unique {$index}"),
+            $this->quoteString($this->compileDropIndex($blueprint, $command))
+        );
+    }
+
+    /**
+     * Whether the blueprint declares one of the given columns nullable.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  array<int, string>  $columns
+     * @return bool
+     */
+    protected function hasNullableColumn(Blueprint $blueprint, array $columns): bool
+    {
+        foreach ($blueprint->getColumns() as $column) {
+            if ($column->nullable && in_array($column->name, $columns, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Compile an add column command.
      *
      * LUW refuses to add a NOT NULL column without a default (SQL0193N), even to an empty table, where
