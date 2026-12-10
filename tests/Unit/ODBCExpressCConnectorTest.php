@@ -24,7 +24,7 @@ it('builds a TCP/IP DSN when a port is configured', function () {
         'database' => 'SHOP',
     ]);
 
-    expect($dsn)->toBe('odbc:DRIVER=/opt/ibm/clidriver/lib/libdb2.so;DATABASE=SHOP;HOSTNAME=db.example.test;PORT=50000;PROTOCOL=TCPIP');
+    expect($dsn)->toBe('odbc:DRIVER=/opt/ibm/clidriver/lib/libdb2.so;DATABASE=SHOP;HOSTNAME=db.example.test;PORT=50000;PROTOCOL=TCPIP;IgnoreWarnings=1');
 });
 
 it('builds a catalogued-alias DSN without a port', function () {
@@ -34,7 +34,7 @@ it('builds a catalogued-alias DSN without a port', function () {
         'database' => 'SHOP',
     ]);
 
-    expect($dsn)->toBe('odbc:DRIVER={IBM DB2 ODBC DRIVER};DATABASE=SHOP');
+    expect($dsn)->toBe('odbc:DRIVER={IBM DB2 ODBC DRIVER};DATABASE=SHOP;IgnoreWarnings=1');
 });
 
 it('appends odbc_keywords after the connection keywords', function () {
@@ -46,8 +46,18 @@ it('appends odbc_keywords after the connection keywords', function () {
         'odbc_keywords' => ['CurrentSchema' => 'APP'],
     ]);
 
-    expect($dsn)->toEndWith(';PROTOCOL=TCPIP;CurrentSchema=APP')
+    expect($dsn)->toEndWith(';PROTOCOL=TCPIP;IgnoreWarnings=1;CurrentSchema=APP')
         ->and($dsn)->not->toContain('System=');
+});
+
+it('lets odbc_keywords return the CLI warnings', function () {
+    $dsn = luwDsnFor([
+        'driverName' => '{IBM DB2 ODBC DRIVER}',
+        'database' => 'SHOP',
+        'odbc_keywords' => ['IgnoreWarnings' => 0],
+    ]);
+
+    expect($dsn)->toBe('odbc:DRIVER={IBM DB2 ODBC DRIVER};DATABASE=SHOP;IgnoreWarnings=0');
 });
 
 it('resolves db2_expressc_odbc to the LUW connector', function () {
