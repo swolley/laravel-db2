@@ -150,6 +150,20 @@ the same way as above
 Simply set database connection driver value to ``'db2_odbc'`` in ``config/queue.php`` file:
 
 
+### Db2 LUW (`db2_expressc_odbc`)
+
+Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc` and `db2_ibmi_ibm`.
+
+- Transport: use `pdo_odbc` built with PHP's own `ibm-db2` flavour against IBM's Data Server Driver for ODBC and CLI
+  (`./configure --with-pdo-odbc=ibm-db2,<clidriver dir>`; GCC 14+ needs `CFLAGS=-Wno-int-conversion`).
+  Through unixODBC, the public driver's `libdb2.so` is built without `ODBC64` (4-byte `SQLLEN`) and returns corrupt
+  lengths for NULL strings. `pdo_ibm` 1.7.1 returns LOBs as lazy streams that read empty or crash after `fetchAll()`.
+- `truncate`: compiles to `truncate table <table> immediate`, because LUW refuses the plain form. The statement must be
+  the first one of its unit of work, otherwise Db2 fails with `SQL0428N` (SQLSTATE `25001`), so do not call it inside
+  a transaction that has already run other statements.
+- Generated columns: `storedAs()` compiles to `generated always as (<expression>)`. `virtualAs()` throws a
+  `LogicException`, because LUW has no virtual generated columns.
+
 ### OpenVMS RMS gateway
 
 The `vms_rms_gateway` driver reads and writes OpenVMS RMS indexed files through a COBOL gateway on
