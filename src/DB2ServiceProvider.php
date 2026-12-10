@@ -3,7 +3,9 @@
 namespace Easi\DB2;
 
 use Easi\DB2\Database\DB2Connection;
+use Easi\DB2\Database\Connectors\DB2Connector as BaseConnector;
 use Easi\DB2\Database\Connectors\ODBCConnector;
+use Easi\DB2\Database\Connectors\ODBCExpressCConnector;
 use Easi\DB2\Database\Connectors\IBMConnector;
 use Easi\DB2\Database\Connectors\ODBCZOSConnector;
 use Easi\DB2\Database\Gateway\GatewayConnection;
@@ -73,11 +75,7 @@ class DB2ServiceProvider extends ServiceProvider
                 // Create a connector
                 $manager->extend($conn, function ($config, $name) {
                     $config['name'] = $name;
-                    $connector = match ($config['driver']) {
-                        'db2_expressc_odbc', 'db2_ibmi_odbc' => new ODBCConnector(),
-                        'db2_zos_odbc' => new ODBCZOSConnector(),
-                        default => new IBMConnector(),
-                    };
+                    $connector = static::connectorFor($config['driver']);
 
                     $db2Connection = $connector->connect($config);
 
@@ -113,6 +111,23 @@ class DB2ServiceProvider extends ServiceProvider
                 return $queueManager;
             }
         );
+    }
+
+    /**
+     * Pick the connector for a driver name.
+     *
+     * @param string $driver
+     *
+     * @return BaseConnector
+     */
+    protected static function connectorFor(string $driver): BaseConnector
+    {
+        return match ($driver) {
+            'db2_expressc_odbc' => new ODBCExpressCConnector(),
+            'db2_ibmi_odbc' => new ODBCConnector(),
+            'db2_zos_odbc' => new ODBCZOSConnector(),
+            default => new IBMConnector(),
+        };
     }
 
     /**

@@ -29,7 +29,8 @@ The flow from config to a usable connection spans several files; understanding t
 
 1. **`DB2ServiceProvider::register()`** merges `config/db2.php` connections into Laravel's `database.connections`, then for every connection whose `driver` is one of `db2_ibmi_odbc`, `db2_ibmi_ibm`, `db2_zos_odbc`, `db2_expressc_odbc`, it calls `$this->app['db']->extend()` to register a resolver.
 2. The resolver picks a **Connector** by driver and returns a **`DB2Connection`**:
-   - `db2_ibmi_odbc` / `db2_expressc_odbc` → `ODBCConnector`
+   - `db2_ibmi_odbc` → `ODBCConnector`
+   - `db2_expressc_odbc` → `ODBCExpressCConnector` (Data Server Driver DSN: `DATABASE`, `HOSTNAME`, `PORT`, `PROTOCOL`)
    - `db2_zos_odbc` → `ODBCZOSConnector`
    - `db2_ibmi_ibm` → `IBMConnector`
 3. **Connectors** (`src/Database/Connectors/`) build the PDO DSN and open the PDO handle. All extend `DB2Connector` (which extends Illuminate's `Connector`). `ODBCConnector::getDsn()` assembles an `odbc:` DSN and appends every entry from the config's `odbc_keywords` array as `KEY=value` pairs — this is how IBM i ODBC tuning flags reach the driver. After connecting, the connector issues `SET SCHEMA`.
