@@ -140,7 +140,7 @@ it('reads the Db2 for i catalog on both IBM i drivers', function (string $driver
         ->and(executedStatements($pdo)[0])->toBe('alter table TEST.orders drop constraint orders_customer_fk');
 })->with(['db2_ibmi_odbc', 'db2_ibmi_ibm']);
 
-it('keeps the information_schema table list and drops no foreign key on z/OS and Db2 LUW', function (string $driver) {
+it('keeps the information_schema table list and drops no foreign key on z/OS', function () {
     $pdo = new FakePDO();
     $pdo->resultsByQuery = [
         'information_schema.tables' => [
@@ -148,19 +148,99 @@ it('keeps the information_schema table list and drops no foreign key on z/OS and
         ],
     ];
 
-    makeSchemaConnection($pdo, $driver)->getSchemaBuilder()->dropAllTables();
+    makeSchemaConnection($pdo, 'db2_zos_odbc')->getSchemaBuilder()->dropAllTables();
 
     $tableQuery = collect($pdo->preparedQueries)->first(fn (string $sql): bool => str_contains($sql, 'information_schema.tables'));
 
     expect($tableQuery)->toContain("table_type = 'BASE TABLE'")
         ->and(implode("\n", $pdo->preparedQueries))->not->toContain('qsys2.')
         ->and(executedStatements($pdo))->toBe(['drop table TEST.orders']);
-})->with(['db2_zos_odbc', 'db2_expressc_odbc']);
+});
 
-it('leaves dropAllViews unsupported on z/OS and Db2 LUW', function (string $driver) {
+it('leaves dropAllViews unsupported on z/OS', function () {
     $pdo = new FakePDO();
 
-    expect(fn () => makeSchemaConnection($pdo, $driver)->getSchemaBuilder()->dropAllViews())
+    expect(fn () => makeSchemaConnection($pdo, 'db2_zos_odbc')->getSchemaBuilder()->dropAllViews())
         ->toThrow(LogicException::class, 'This database driver does not support dropping all views.')
         ->and($pdo->preparedQueries)->toBe([]);
-})->with(['db2_zos_odbc', 'db2_expressc_odbc']);
+});
+
+function fakeLuwCatalog(): FakePDO
+{
+    $pdo = new FakePDO();
+    $pdo->resultsByQuery = [
+        'syscat.references' => [
+            (object) ['table_schema' => 'SHOP', 'table_name' => 'ORDER_LINES', 'constraint_name' => 'LINES_ORDER_FK'],
+        ],
+        'syscat.triggers' => [
+            (object) ['trigger_schema' => 'SHOP', 'trigger_name' => 'ORDERS_AUDIT'],
+        ],
+        "type = 'T'" => [
+            (object) ['00001' => 'SHOP.ORDERS'],
+            (object) ['00001' => 'SHOP.ORDER_LINES'],
+        ],
+        "type = 'V'" => [
+            (object) ['00001' => 'SHOP.PRODUCT_STOCK'],
+        ],
+    ];
+
+    return $pdo;
+}
+
+function makeLuwConnection(FakePDO $pdo): DB2Connection
+{
+    return new DB2Connection($pdo, 'TESTDB', '', ['driver' => 'db2_expressc_odbc', 'schema' => 'shop']);
+}
+
+it('drops LUW foreign keys, then triggers, then tables', function () {
+    $pdo = fakeLuwCatalog();
+    makeLuwConnection($pdo)->getSchemaBuilder()->dropAllTables();
+
+    expect(executedStatements($pdo))->toBe([
+        'alter table SHOP.ORDER_LINES drop constraint LINES_ORDER_FK',
+        'drop trigger SHOP.ORDERS_AUDIT',
+        'drop table SHOP.ORDERS',
+        'drop table SHOP.ORDER_LINES',
+    ]);
+});
+
+it('drops a trigger left inoperative by an earlier drop', function () {
+    $pdo = new FakePDO();
+    $pdo->resultsByQuery = [
+        'syscat.triggers' => [
+            (object) ['trigger_schema' => 'SHOP', 'trigger_name' => 'GONE_AUDIT'],
+        ],
+    ];
+
+    makeLuwConnection($pdo)->getSchemaBuilder()->dropAllTables();
+
+    $triggerQuery = collect($pdo->preparedQueries)->first(fn (string $sql): bool => str_contains($sql, 'syscat.triggers'));
+
+    expect(executedStatements($pdo))->toBe(['drop trigger SHOP.GONE_AUDIT'])
+        ->and($triggerQuery)->not->toContain('valid');
+});
+
+it('reads LUW views from SYSCAT', function () {
+    $pdo = fakeLuwCatalog();
+    makeLuwConnection($pdo)->getSchemaBuilder()->dropAllViews();
+
+    $viewQuery = collect($pdo->preparedQueries)->first(fn (string $sql): bool => str_contains($sql, 'syscat.tables'));
+
+    expect($viewQuery)->toContain("type = 'V'")
+        ->and(executedStatements($pdo))->toBe(['drop view SHOP.PRODUCT_STOCK']);
+});
+
+it('binds the schema upper-cased', function () {
+    $pdo = fakeLuwCatalog();
+    $schema = makeLuwConnection($pdo)->getSchemaBuilder();
+    $schema->dropAllTables();
+    $schema->dropAllViews();
+
+    $catalogReads = array_filter($pdo->bound, fn (array $entry): bool => str_contains($entry[0], 'syscat.'));
+
+    expect($catalogReads)->not->toBeEmpty()
+        ->and(implode("\n", $pdo->preparedQueries))->not->toContain('information_schema');
+    foreach ($catalogReads as [, $values]) {
+        expect($values)->toBe(['SHOP']);
+    }
+});

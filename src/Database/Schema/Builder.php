@@ -92,14 +92,15 @@ class Builder extends \Illuminate\Database\Schema\Builder
     public function getAllTables(): array
     {
         $sql = $this->isIbmi() ? $this->grammar->compileGetAllIbmiTables() : $this->grammar->compileGetAllTables();
-        $list = $this->connection->select($sql, [$this->connection->getDefaultSchema()]);
+        $list = $this->connection->select($sql, [$this->catalogSchema()]);
         return array_map(fn ($tableObject): string => $this->firstColumn($tableObject), $list);
     }
 
     /**
      * Drop all tables from the database.
      *
-     * On Db2 for i the foreign keys are dropped first, so that table order and self-references do not matter.
+     * On Db2 for i and Db2 LUW the foreign keys are dropped first, so that table order and self-references do not matter.
+     * On LUW the triggers of the schema go before the tables too, since a table drop leaves them inoperative in the catalog.
      * The other platforms keep the plain table loop.
      *
      * @return void
@@ -110,6 +111,11 @@ class Builder extends \Illuminate\Database\Schema\Builder
     {
         if ($this->isIbmi()) {
             $this->dropAllIbmiForeignKeys();
+        }
+
+        if ($this->isLuw()) {
+            $this->dropAllLuwForeignKeys();
+            $this->dropAllLuwTriggers();
         }
 
         $tables = $this->getAllTables();
@@ -142,9 +148,46 @@ class Builder extends \Illuminate\Database\Schema\Builder
     }
 
     /**
+     * Drop every foreign key of the default schema, reading SYSCAT.
+     *
+     * @return void
+     */
+    private function dropAllLuwForeignKeys(): void
+    {
+        $foreignKeys = $this->connection->select($this->grammar->compileGetAllLuwForeignKeys(), [$this->catalogSchema()]);
+
+        foreach ($foreignKeys as $foreignKey) {
+            $foreignKey = array_change_key_case((array) $foreignKey, CASE_LOWER);
+            $this->connection->statement($this->grammar->compileDropConstraint(
+                $foreignKey['table_schema'],
+                $foreignKey['table_name'],
+                $foreignKey['constraint_name']
+            ));
+        }
+    }
+
+    /**
+     * Drop every trigger of the default schema, valid or not, reading SYSCAT.
+     *
+     * @return void
+     */
+    private function dropAllLuwTriggers(): void
+    {
+        $triggers = $this->connection->select($this->grammar->compileGetAllLuwTriggers(), [$this->catalogSchema()]);
+
+        foreach ($triggers as $trigger) {
+            $trigger = array_change_key_case((array) $trigger, CASE_LOWER);
+            $this->connection->statement($this->grammar->compileDropTrigger(
+                $trigger['trigger_schema'],
+                $trigger['trigger_name']
+            ));
+        }
+    }
+
+    /**
      * Drop all views from the default schema.
      *
-     * Supported on Db2 for i only; the other platforms keep Laravel's LogicException.
+     * Supported on Db2 for i and Db2 LUW; the other platforms keep Laravel's LogicException.
      *
      * @return void
      *
@@ -152,15 +195,15 @@ class Builder extends \Illuminate\Database\Schema\Builder
      */
     public function dropAllViews(): void
     {
-        if (! $this->isIbmi()) {
+        if (! $this->isIbmi() && ! $this->isLuw()) {
             parent::dropAllViews();
 
             return;
         }
 
         $views = $this->connection->select(
-            $this->grammar->compileGetAllIbmiViews(),
-            [$this->connection->getDefaultSchema()]
+            $this->isLuw() ? $this->grammar->compileGetAllLuwViews() : $this->grammar->compileGetAllIbmiViews(),
+            [$this->catalogSchema()]
         );
 
         foreach ($views as $view) {
@@ -176,6 +219,28 @@ class Builder extends \Illuminate\Database\Schema\Builder
     private function isIbmi(): bool
     {
         return in_array($this->connection->getConfig('driver'), ['db2_ibmi_odbc', 'db2_ibmi_ibm'], true);
+    }
+
+    /**
+     * Tell whether the connection reaches Db2 LUW, whose SYSCAT catalog the drop queries read.
+     *
+     * @return bool
+     */
+    private function isLuw(): bool
+    {
+        return $this->connection->getConfig('driver') === 'db2_expressc_odbc';
+    }
+
+    /**
+     * Get the schema to bind to a catalog query. Db2 LUW stores catalog names upper-case.
+     *
+     * @return string
+     */
+    private function catalogSchema(): string
+    {
+        $schema = $this->connection->getDefaultSchema();
+
+        return $this->isLuw() ? strtoupper($schema) : $schema;
     }
 
     /**
