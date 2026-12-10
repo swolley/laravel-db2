@@ -251,6 +251,35 @@ class DB2ExpressCGrammar extends DB2Grammar
     }
 
     /**
+     * Compile an add column command.
+     *
+     * LUW refuses to add a NOT NULL column without a default (SQL0193N), even to an empty table, where
+     * the other servers fill the existing rows with the default of the type. The column is added
+     * WITH DEFAULT, which fills the rows the same way, and the default is dropped again so the column
+     * ends up as declared. Dropping a default leaves the table usable, with no REORG pending.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $command
+     * @return array|string
+     */
+    public function compileAdd(Blueprint $blueprint, Fluent $command): array|string
+    {
+        $column = $command->column;
+
+        if ($column->nullable || !is_null($column->default) || $column->autoIncrement
+            || !is_null($column->storedAs) || !is_null($column->generated)) {
+            return parent::compileAdd($blueprint, $command);
+        }
+
+        $table = $this->wrapTable($blueprint);
+
+        return [
+            parent::compileAdd($blueprint, $command) . ' with default',
+            'alter table ' . $table . ' alter column ' . $this->wrap($column) . ' drop default',
+        ];
+    }
+
+    /**
      * Get the SQL for a stored generated column modifier.
      *
      * @param  Blueprint  $blueprint
