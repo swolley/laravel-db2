@@ -2,6 +2,18 @@
 
 namespace Easi\DB2\Database\Schema\Grammars;
 
+/**
+ * Schema grammar for Db2 for Linux, UNIX and Windows (LUW).
+ *
+ * The introspection queries read the SYSCAT catalog views and return the same column
+ * aliases and value forms as the Db2 for i queries of the parent grammar, so the
+ * processor needs no LUW branch. LUW keeps one-letter codes (NULLS Y/N, IDENTITY Y/N,
+ * UNIQUERULE P/U/D, DELETERULE A/C/N/R), translated here with CASE.
+ *
+ * Nullable text columns (REMARKS, DEFAULT) are wrapped in coalesce(): with the LUW ODBC
+ * driver PDO returns uninitialised memory for a NULL varchar, and an empty string is
+ * read back as "no value" by the processor.
+ */
 class DB2ExpressCGrammar extends DB2Grammar
 {
     /**
@@ -14,7 +26,8 @@ class DB2ExpressCGrammar extends DB2Grammar
     public function compileTableExists($schema, $table): string
     {
         return sprintf(
-            'select count(*) as "exists" from syspublic.all_tables where table_schema = %s and table_name = %s',
+            'select count(*) as "exists" from syscat.tables where tabschema = %s and tabname = %s'
+            . " and type = 'T'",
             $this->quoteString(strtoupper($schema ?? $this->connection->getDefaultSchema())),
             $this->quoteString(strtoupper($table))
         );
@@ -27,6 +40,123 @@ class DB2ExpressCGrammar extends DB2Grammar
      */
     public function compileColumnExists(): string
     {
-        return 'select column_name from syspublic.all_ind_columns where table_schema = ? and table_name = ?';
+        return 'select colname as column_name from syscat.columns where tabschema = ? and tabname = ? order by colno';
+    }
+
+    /**
+     * Compile the query to determine the schemas.
+     *
+     * @return string
+     */
+    public function compileSchemas(): string
+    {
+        return sprintf(
+            'select schemaname as "name", case when schemaname = %s then 1 else 0 end as "default" '
+            . 'from syscat.schemata order by schemaname',
+            $this->quoteString(strtoupper($this->connection->getDefaultSchema()))
+        );
+    }
+
+    /**
+     * Compile the query to determine the base tables.
+     *
+     * @param  string|string[]|null  $schema
+     * @return string
+     */
+    public function compileTables($schema): string
+    {
+        return 'select tabname as "name", tabschema as "schema", coalesce(remarks, \'\') as "comment" '
+            . 'from syscat.tables where ' . $this->compileCatalogSchemaClause($schema, 'tabschema')
+            . " and type = 'T' order by tabschema, tabname";
+    }
+
+    /**
+     * Compile the query to determine the views.
+     *
+     * @param  string|string[]|null  $schema
+     * @return string
+     */
+    public function compileViews($schema): string
+    {
+        return 'select viewname as "name", viewschema as "schema", text as "definition" '
+            . 'from syscat.views where ' . $this->compileCatalogSchemaClause($schema, 'viewschema')
+            . ' order by viewschema, viewname';
+    }
+
+    /**
+     * Compile the query to determine the columns of a table.
+     *
+     * LUW reports CHAR as CHARACTER, mapped back to the short name the processor expects.
+     *
+     * @param  string|null  $schema
+     * @param  string  $table
+     * @return string
+     */
+    public function compileColumns($schema, $table): string
+    {
+        return sprintf(
+            "select colname as \"name\", case typename when 'CHARACTER' then 'CHAR' else typename end as \"type_name\", "
+            . 'length as "length", scale as "numeric_scale", nulls as "is_nullable", '
+            . "coalesce(default, '') as \"column_default\", "
+            . "case when default is not null then 'Y' else 'N' end as \"has_default\", "
+            . "case identity when 'Y' then 'YES' else 'NO' end as \"is_identity\", coalesce(remarks, '') as \"comment\" "
+            . 'from syscat.columns where %s and tabname = %s order by colno',
+            $this->compileCatalogSchemaClause($schema, 'tabschema'),
+            $this->quoteString(strtoupper($table))
+        );
+    }
+
+    /**
+     * Compile the query to determine the indexes of a table.
+     *
+     * Each row is one key column. LUW backs primary keys and unique constraints with an index,
+     * so SYSCAT.INDEXES alone covers them: "kind" is P for the primary key index and I otherwise,
+     * "is_unique" is U for a unique index and D when duplicates are allowed. INCLUDE columns
+     * (COLORDER I) are not part of the key and are skipped.
+     *
+     * @param  string|null  $schema
+     * @param  string  $table
+     * @return string
+     */
+    public function compileIndexes($schema, $table): string
+    {
+        return sprintf(
+            'select i.indname as "name", k.colname as "column_name", k.colseq as "ordinal_position", '
+            . "case i.uniquerule when 'P' then 'P' else 'I' end as \"kind\", "
+            . "case when i.uniquerule in ('P', 'U') then 'U' else 'D' end as \"is_unique\" "
+            . 'from syscat.indexes i join syscat.indexcoluse k on k.indschema = i.indschema and k.indname = i.indname '
+            . "where %s and i.tabname = %s and k.colorder <> 'I' "
+            . 'order by i.indname, k.colseq',
+            $this->compileCatalogSchemaClause($schema, 'i.tabschema'),
+            $this->quoteString(strtoupper($table))
+        );
+    }
+
+    /**
+     * Compile the query to determine the foreign keys of a table.
+     *
+     * The referencing columns come from SYSCAT.KEYCOLUSE; the referenced columns from the
+     * columns of the parent key constraint named by SYSCAT.REFERENCES.REFKEYNAME, matched by position.
+     *
+     * @param  string|null  $schema
+     * @param  string  $table
+     * @return string
+     */
+    public function compileForeignKeys($schema, $table): string
+    {
+        return sprintf(
+            'select r.constname as "name", fk.colname as "column_name", fk.colseq as "ordinal_position", '
+            . 'r.reftabschema as "foreign_schema", r.reftabname as "foreign_table", pk.colname as "foreign_column", '
+            . "case r.updaterule when 'A' then 'NO ACTION' when 'R' then 'RESTRICT' else 'NO ACTION' end as \"update_rule\", "
+            . "case r.deleterule when 'C' then 'CASCADE' when 'N' then 'SET NULL' when 'R' then 'RESTRICT' when 'A' then 'NO ACTION' else 'NO ACTION' end as \"delete_rule\" "
+            . 'from syscat.references r '
+            . 'join syscat.keycoluse fk on fk.constname = r.constname and fk.tabschema = r.tabschema and fk.tabname = r.tabname '
+            . 'join syscat.keycoluse pk on pk.constname = r.refkeyname and pk.tabschema = r.reftabschema '
+            . 'and pk.tabname = r.reftabname and pk.colseq = fk.colseq '
+            . 'where %s and r.tabname = %s '
+            . 'order by r.constname, fk.colseq',
+            $this->compileCatalogSchemaClause($schema, 'r.tabschema'),
+            $this->quoteString(strtoupper($table))
+        );
     }
 }
