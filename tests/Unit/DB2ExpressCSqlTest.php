@@ -56,3 +56,53 @@ it('refuses a virtual generated column on LUW', function () {
 
     $blueprint->toSql();
 })->throws(LogicException::class, 'Db2 LUW has no virtual generated columns, use storedAs()');
+
+it('adds a not null column without default through a dropped system default on LUW', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->string('sku');
+    });
+
+    expect($blueprint->toSql())->toBe([
+        'alter table customers add column sku varchar(255) not null with default',
+        'alter table customers alter column sku drop default',
+    ]);
+});
+
+it('adds a nullable, defaulted or generated column on LUW as it is', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->string('note')->nullable();
+        $table->integer('rank')->default(0);
+        $table->integer('total')->storedAs('rank * 2');
+    });
+
+    expect($blueprint->toSql())->toBe([
+        'alter table customers add column note varchar(255)',
+        'alter table customers add column rank int not null default 0',
+        'alter table customers add column total int not null generated always as (rank * 2)',
+    ]);
+});
+
+it('keeps the plain not null column addition on IBM i', function () {
+    $connection = expressCTestConnection('db2_ibmi_odbc');
+
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->string('sku');
+    });
+
+    expect($blueprint->toSql())->toBe(['alter table customers add column sku varchar(255) not null']);
+});
+
+it('adds an identity column on LUW without a default', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->increments('id');
+    });
+
+    expect($blueprint->toSql())->toHaveCount(1)
+        ->and($blueprint->toSql()[0])->not->toContain('with default');
+});
