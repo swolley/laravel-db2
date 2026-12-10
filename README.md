@@ -171,6 +171,14 @@ Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc`
   a transaction that has already run other statements.
 - Generated columns: `storedAs()` compiles to `generated always as (<expression>)`. `virtualAs()` throws a
   `LogicException`, because LUW has no virtual generated columns.
+- CLI warnings: the DSN carries `IgnoreWarnings=1`, because `pdo_odbc` raises every CLI warning as an exception
+  (SQLSTATE `01003` comes back from any `max()` or `sum()` over a nullable column). Set `'odbc_keywords' =>
+  ['IgnoreWarnings' => 0]` to get them back.
+- Adding a NOT NULL column without a default: LUW refuses it even on an empty table (`SQL0193N`), so the column is
+  added `with default`, which fills existing rows with the default of the type, and the default is dropped again.
+- Unique keys: LUW refuses a unique constraint over a nullable column (`SQL0542N`). When the blueprint declares a key
+  column nullable, `unique()` compiles to `create unique index`, where LUW counts nulls as equal values; otherwise it
+  stays a constraint, which is what a foreign key can reference. `dropUnique()` drops whichever of the two exists.
 
 ### Queue Configuration
 Simply set database connection driver value to ``'db2_odbc'`` in ``config/queue.php`` file:
