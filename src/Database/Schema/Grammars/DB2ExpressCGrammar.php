@@ -255,8 +255,10 @@ class DB2ExpressCGrammar extends DB2Grammar
      *
      * LUW refuses a unique constraint over a nullable column (SQL0542N), which Db2 for i accepts. When the
      * blueprint declares one of the key columns nullable, the key becomes a unique index, which takes
-     * nullable columns and counts nulls as equal values. Otherwise it stays a unique constraint, the only
-     * form a foreign key can reference on LUW (SQL0573N).
+     * nullable columns. LUW counts nulls as equal values in a unique index; EXCLUDE NULL KEYS leaves out the
+     * rows whose key is all null, so a single nullable column takes any number of nulls as on the other
+     * servers, while a row with a null beside a value still meets the other rows. Otherwise the key stays
+     * a unique constraint, the only form a foreign key can reference on LUW (SQL0573N).
      *
      * @param  Blueprint  $blueprint
      * @param  Fluent  $command
@@ -268,7 +270,8 @@ class DB2ExpressCGrammar extends DB2Grammar
             return parent::compileUnique($blueprint, $command);
         }
 
-        return preg_replace('/^create index /', 'create unique index ', $this->compileIndex($blueprint, $command));
+        return preg_replace('/^create index /', 'create unique index ', $this->compileIndex($blueprint, $command))
+            . ' exclude null keys';
     }
 
     /**

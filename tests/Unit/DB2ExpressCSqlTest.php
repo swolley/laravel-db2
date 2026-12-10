@@ -133,9 +133,19 @@ it('compiles a unique key over a nullable column as a unique index on LUW', func
     });
 
     expect(array_slice($blueprint->toSql(), 1))->toBe([
-        'create unique index products_sku_unique on products(sku, deleted_at)',
+        'create unique index products_sku_unique on products(sku, deleted_at) exclude null keys',
         'alter table products add constraint products_ids_unique unique(id, sku)',
     ]);
+});
+
+it('lets a LUW unique nullable column take any number of nulls', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'orders', function (Blueprint $table) {
+        $table->foreignId('invoice_id')->nullable()->unique();
+    });
+
+    expect($blueprint->toSql()[1])->toBe('create unique index orders_invoice_id_unique on orders(invoice_id) exclude null keys');
 });
 
 it('drops a LUW unique key whether it is a constraint or an index', function () {
