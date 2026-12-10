@@ -130,7 +130,8 @@ driver setting can be:
 - 'db2_ibmi_odbc' for IBMi ODBC connection
 - 'db2_ibmi_ibm' for IBMi PDO_IBM connection
 - 'db2_zos_odbc' for zOS ODBC connection
-- 'db2_expressc_odbc for Express-C ODBC connection
+- 'db2_expressc_odbc' for Db2 LUW (Express-C and licensed editions) through the IBM Data Server Driver
+  (`driverName` is the path to `libdb2.so` or the driver name; `host`/`port` build a `HOSTNAME`/`PORT`/`PROTOCOL=TCPIP` DSN, and without `port` `database` is a catalogued alias)
 
 Then if driver is 'db2_*_odbc', database must be set to ODBC connection name.
 if driver is 'db2_ibmi_ibm', database must be set to IBMi database name (WRKRDBDIRE).
