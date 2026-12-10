@@ -177,8 +177,10 @@ Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc`
 - Adding a NOT NULL column without a default: LUW refuses it even on an empty table (`SQL0193N`), so the column is
   added `with default`, which fills existing rows with the default of the type, and the default is dropped again.
 - Unique keys: LUW refuses a unique constraint over a nullable column (`SQL0542N`). When the blueprint declares a key
-  column nullable, `unique()` compiles to `create unique index`, where LUW counts nulls as equal values; otherwise it
-  stays a constraint, which is what a foreign key can reference. `dropUnique()` drops whichever of the two exists.
+  column nullable, `unique()` compiles to `create unique index ... exclude null keys`: LUW counts nulls as equal values
+  in a unique index, and the clause leaves out the rows whose key is all null, so a single nullable column takes any
+  number of nulls, while a null beside a value is still compared. Otherwise the key stays a constraint, which is what a
+  foreign key can reference. `dropUnique()` drops whichever of the two exists.
 
 ### Queue Configuration
 Simply set database connection driver value to ``'db2_odbc'`` in ``config/queue.php`` file:
