@@ -2,6 +2,10 @@
 
 namespace Easi\DB2\Database\Schema\Grammars;
 
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Fluent;
+use LogicException;
+
 /**
  * Schema grammar for Db2 for Linux, UNIX and Windows (LUW).
  *
@@ -16,6 +20,18 @@ namespace Easi\DB2\Database\Schema\Grammars;
  */
 class DB2ExpressCGrammar extends DB2Grammar
 {
+    protected $modifiers = [
+        'Nullable',
+        'Default',
+        'Generated',
+        'StoredAs',
+        'VirtualAs',
+        'Increment',
+        'StartWith',
+        'Before',
+        'ImplicitlyHidden',
+    ];
+
     /**
      * Compile the query to determine if a given table exists.
      *
@@ -231,5 +247,37 @@ class DB2ExpressCGrammar extends DB2Grammar
     public function compileDropTrigger(string $schema, string $trigger): string
     {
         return 'drop trigger ' . $this->wrapValue($schema) . '.' . $this->wrapValue($trigger);
+    }
+
+    /**
+     * Get the SQL for a stored generated column modifier.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $column
+     * @return string|null
+     */
+    protected function modifyStoredAs(Blueprint $blueprint, Fluent $column): ?string
+    {
+        if (is_null($column->storedAs)) {
+            return null;
+        }
+
+        return ' generated always as (' . $this->getValue($column->storedAs) . ')';
+    }
+
+    /**
+     * Db2 LUW has no virtual generated columns.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $column
+     * @return string|null
+     */
+    protected function modifyVirtualAs(Blueprint $blueprint, Fluent $column): ?string
+    {
+        if (!is_null($column->virtualAs)) {
+            throw new LogicException('Db2 LUW has no virtual generated columns, use storedAs()');
+        }
+
+        return null;
     }
 }

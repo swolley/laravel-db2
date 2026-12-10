@@ -1,0 +1,58 @@
+<?php
+
+namespace Tests\Unit;
+
+use Easi\DB2\Database\DB2Connection;
+use Easi\DB2\Database\Schema\Blueprint;
+use LogicException;
+use Tests\Unit\Helpers\FakePDO;
+
+function expressCTestConnection(string $driver = 'db2_expressc_odbc'): DB2Connection
+{
+    $connection = new DB2Connection(new FakePDO(), 'TESTDB', '', [
+        'driver' => $driver,
+        'schema' => 'test',
+    ]);
+
+    $connection->useDefaultSchemaGrammar();
+
+    return $connection;
+}
+
+it('truncates LUW tables with immediate', function () {
+    $connection = expressCTestConnection();
+
+    expect($connection->getQueryGrammar()->compileTruncate($connection->table('products')))
+        ->toBe(['truncate table products immediate' => []]);
+});
+
+it('keeps the plain truncate on IBM i', function () {
+    foreach (['db2_ibmi_odbc', 'db2_ibmi_ibm'] as $driver) {
+        $connection = expressCTestConnection($driver);
+
+        expect($connection->getQueryGrammar()->compileTruncate($connection->table('products')))
+            ->toBe(['truncate table products' => []]);
+    }
+});
+
+it('compiles a stored generated column on LUW', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'order_lines', function (Blueprint $table) {
+        $table->create();
+        $table->integer('total')->storedAs('price * quantity');
+    });
+
+    expect($blueprint->toSql()[0])->toContain('generated always as (price * quantity)');
+});
+
+it('refuses a virtual generated column on LUW', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'order_lines', function (Blueprint $table) {
+        $table->create();
+        $table->integer('total')->virtualAs('price * quantity');
+    });
+
+    $blueprint->toSql();
+})->throws(LogicException::class, 'Db2 LUW has no virtual generated columns, use storedAs()');

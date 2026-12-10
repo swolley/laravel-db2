@@ -695,4 +695,22 @@ class DB2Grammar extends Grammar
     {
         return $seed === '' || $seed === null ? 'RAND()' : 'RAND(' . (int) $seed . ')';
     }
+
+    /**
+     * Compile a truncate table statement into SQL.
+     *
+     * Db2 LUW refuses a plain TRUNCATE TABLE: it needs IMMEDIATE, and the statement
+     * must be the first one of its unit of work (SQL0428N otherwise).
+     *
+     * @param  Builder  $query
+     * @return array<string, array>
+     */
+    public function compileTruncate(Builder $query): array
+    {
+        if ($this->connection->getConfig('driver') === 'db2_expressc_odbc') {
+            return ['truncate table ' . $this->wrapTable($query->from) . ' immediate' => []];
+        }
+
+        return parent::compileTruncate($query);
+    }
 }
