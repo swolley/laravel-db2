@@ -256,7 +256,8 @@ class DB2ExpressCGrammar extends DB2Grammar
      * LUW refuses to add a NOT NULL column without a default (SQL0193N), even to an empty table, where
      * the other servers fill the existing rows with the default of the type. The column is added
      * WITH DEFAULT, which fills the rows the same way, and the default is dropped again so the column
-     * ends up as declared. Dropping a default leaves the table usable, with no REORG pending.
+     * ends up as declared. Dropping a default leaves the table usable, with no REORG pending. A column
+     * whose type already brings a default (a NOT NULL date, time or timestamp) is added as it is.
      *
      * @param  Blueprint  $blueprint
      * @param  Fluent  $command
@@ -267,7 +268,8 @@ class DB2ExpressCGrammar extends DB2Grammar
         $column = $command->column;
 
         if ($column->nullable || !is_null($column->default) || $column->autoIncrement
-            || !is_null($column->storedAs) || !is_null($column->generated)) {
+            || !is_null($column->storedAs) || !is_null($column->generated)
+            || preg_match('/\bdefault\b/i', $this->getType($column)) === 1) {
             return parent::compileAdd($blueprint, $command);
         }
 

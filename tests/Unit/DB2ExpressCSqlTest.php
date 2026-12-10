@@ -106,3 +106,17 @@ it('adds an identity column on LUW without a default', function () {
     expect($blueprint->toSql())->toHaveCount(1)
         ->and($blueprint->toSql()[0])->not->toContain('with default');
 });
+
+it('adds a not null timestamp on LUW with the default its type brings', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->timestamp('valid_from');
+        $table->date('born_on');
+    });
+
+    expect($blueprint->toSql())->toBe([
+        'alter table customers add column valid_from timestamp default current_timestamp not null',
+        'alter table customers add column born_on date default current_date not null',
+    ]);
+});
