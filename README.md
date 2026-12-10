@@ -158,10 +158,6 @@ $ php artisan vendor:publish
 Set your laravel-db2 credentials in ``config/db2.php``
 the same way as above
 
-### Queue Configuration
-Simply set database connection driver value to ``'db2_odbc'`` in ``config/queue.php`` file:
-
-
 ### Db2 LUW (`db2_expressc_odbc`)
 
 Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc` and `db2_ibmi_ibm`.
@@ -175,6 +171,10 @@ Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc`
   a transaction that has already run other statements.
 - Generated columns: `storedAs()` compiles to `generated always as (<expression>)`. `virtualAs()` throws a
   `LogicException`, because LUW has no virtual generated columns.
+
+### Queue Configuration
+Simply set database connection driver value to ``'db2_odbc'`` in ``config/queue.php`` file:
+
 
 ### OpenVMS RMS gateway
 

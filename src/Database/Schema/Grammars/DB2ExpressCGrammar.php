@@ -14,9 +14,10 @@ use LogicException;
  * processor needs no LUW branch. LUW keeps one-letter codes (NULLS Y/N, IDENTITY Y/N,
  * UNIQUERULE P/U/D, DELETERULE A/C/N/R), translated here with CASE.
  *
- * Nullable text columns (REMARKS, DEFAULT) are wrapped in coalesce(): with the LUW ODBC
- * driver PDO returns uninitialised memory for a NULL varchar, and an empty string is
- * read back as "no value" by the processor.
+ * Nullable text columns (REMARKS, DEFAULT) are wrapped in coalesce(): through unixODBC the
+ * public driver's libdb2.so (built without ODBC64) returns a corrupt length for a NULL
+ * varchar, and the processor reads an empty string back as "no value". The pdo_odbc
+ * ibm-db2 build the README recommends does not need it.
  */
 class DB2ExpressCGrammar extends DB2Grammar
 {
