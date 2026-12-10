@@ -120,3 +120,44 @@ it('adds a not null timestamp on LUW with the default its type brings', function
         'alter table customers add column born_on date default current_date not null',
     ]);
 });
+
+it('compiles a unique key over a nullable column as a unique index on LUW', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'products', function (Blueprint $table) {
+        $table->create();
+        $table->string('sku');
+        $table->timestamp('deleted_at')->nullable();
+        $table->unique(['sku', 'deleted_at'], 'products_sku_unique');
+        $table->unique(['id', 'sku'], 'products_ids_unique');
+    });
+
+    expect(array_slice($blueprint->toSql(), 1))->toBe([
+        'create unique index products_sku_unique on products(sku, deleted_at)',
+        'alter table products add constraint products_ids_unique unique(id, sku)',
+    ]);
+});
+
+it('drops a LUW unique key whether it is a constraint or an index', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'products', function (Blueprint $table) {
+        $table->dropUnique('products_sku_unique');
+    });
+
+    expect($blueprint->toSql())->toBe([
+        "begin if exists (select 1 from syscat.tabconst where tabschema = current schema and tabname = 'PRODUCTS' "
+        . "and constname = 'PRODUCTS_SKU_UNIQUE') then execute immediate 'alter table products drop unique products_sku_unique'; "
+        . "else execute immediate 'drop index products_sku_unique'; end if; end",
+    ]);
+});
+
+it('keeps the unique constraint on IBM i', function () {
+    $connection = expressCTestConnection('db2_ibmi_odbc');
+
+    $blueprint = new Blueprint($connection, 'products', function (Blueprint $table) {
+        $table->unique(['sku', 'deleted_at'], 'products_sku_unique');
+    });
+
+    expect($blueprint->toSql())->toBe(['alter table products add constraint products_sku_unique unique(sku, deleted_at)']);
+});
