@@ -514,6 +514,24 @@ class DB2ExpressCGrammar extends DB2Grammar
     }
 
     /**
+     * Create the column definition for a timestamp type, also used by dateTime().
+     *
+     * A bare TIMESTAMP is TIMESTAMP(6) on LUW, so a CURRENT TIMESTAMP default stores microseconds while the
+     * values Laravel binds stop at the second of the date format: a row written a moment ago compares as later
+     * than now() within the same second. The column takes the precision of the blueprint (0 unless asked
+     * otherwise), as on the other servers; a blueprint with no precision keeps the server's.
+     *
+     * @param  Fluent  $column
+     * @return string
+     */
+    protected function typeTimestamp(Fluent $column): string
+    {
+        $type = is_null($column->precision) ? 'timestamp' : 'timestamp(' . (int) $column->precision . ')';
+
+        return $column->nullable ? $type : $type . ' default current_timestamp';
+    }
+
+    /**
      * Get the SQL for a stored generated column modifier.
      *
      * @param  Blueprint  $blueprint

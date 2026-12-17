@@ -116,9 +116,48 @@ it('adds a not null timestamp on LUW with the default its type brings', function
     });
 
     expect($blueprint->toSql())->toBe([
-        'alter table customers add column valid_from timestamp default current_timestamp not null',
+        'alter table customers add column valid_from timestamp(0) default current_timestamp not null',
         'alter table customers add column born_on date default current_date not null',
     ]);
+});
+
+it('gives a LUW timestamp the precision of the blueprint', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'orders', function (Blueprint $table) {
+        $table->create();
+        $table->timestamp('placed_at');
+        $table->dateTime('shipped_at')->nullable();
+        $table->timestamp('paid_at', 6)->nullable();
+        $table->softDeletes();
+    });
+
+    expect($blueprint->toSql()[0])->toBe(
+        'create table orders (placed_at timestamp(0) default current_timestamp not null, shipped_at timestamp(0), '
+        . 'paid_at timestamp(6), deleted_at timestamp(0))'
+    );
+});
+
+it('keeps the timestamp of the server default precision on LUW when the blueprint sets none', function () {
+    $connection = expressCTestConnection();
+
+    $blueprint = new Blueprint($connection, 'orders', function (Blueprint $table) {
+        $table->create();
+        $table->addColumn('timestamp', 'placed_at', ['precision' => null])->nullable();
+    });
+
+    expect($blueprint->toSql()[0])->toBe('create table orders (placed_at timestamp)');
+});
+
+it('keeps the plain timestamp on IBM i', function () {
+    $connection = expressCTestConnection('db2_ibmi_odbc');
+
+    $blueprint = new Blueprint($connection, 'orders', function (Blueprint $table) {
+        $table->create();
+        $table->timestamp('placed_at')->nullable();
+    });
+
+    expect($blueprint->toSql()[0])->toContain('placed_at timestamp)');
 });
 
 it('compiles a unique key over a nullable column as a unique index on LUW', function () {
