@@ -35,29 +35,29 @@ function setNullEmulationConnection(
     return [$connection, $pdo];
 }
 
-function categoriesParentBlueprint(DB2Connection $connection): Blueprint
+function customersReferrerBlueprint(DB2Connection $connection): Blueprint
 {
-    return new Blueprint($connection, 'categories', function (Blueprint $table) {
-        $table->foreign('parent_id', 'categories_parent_fk')->references('id')->on('categories')->nullOnDelete();
+    return new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->foreign('referrer_id', 'customers_referrer_fk')->references('id')->on('customers')->nullOnDelete();
     });
 }
 
 it('emulates on LUW a set null foreign key the server refuses with 42915', function () {
     [$connection, $pdo] = setNullEmulationConnection();
 
-    categoriesParentBlueprint($connection)->build();
+    customersReferrerBlueprint($connection)->build();
 
     expect($pdo->preparedQueries)->toBe([
-        'alter table categories add constraint categories_parent_fk foreign key (parent_id) references categories (id) on delete set null',
-        'alter table categories add constraint categories_parent_fk foreign key (parent_id) references categories (id) on delete no action not enforced',
-        'create or replace trigger categories_parent_fk_SN_DEL after delete on categories referencing old as o for each row '
-        . 'update categories set parent_id = null where parent_id = o.id',
-        'create or replace trigger categories_parent_fk_SN_INS after insert on categories referencing new as n for each row '
-        . 'when (n.parent_id is not null and not exists (select 1 from categories where id = n.parent_id)) '
-        . "signal sqlstate '7F503' set message_text = 'Foreign key categories_parent_fk: no parent row in categories'",
-        'create or replace trigger categories_parent_fk_SN_UPD after update of parent_id on categories referencing new as n for each row '
-        . 'when (n.parent_id is not null and not exists (select 1 from categories where id = n.parent_id)) '
-        . "signal sqlstate '7F503' set message_text = 'Foreign key categories_parent_fk: no parent row in categories'",
+        'alter table customers add constraint customers_referrer_fk foreign key (referrer_id) references customers (id) on delete set null',
+        'alter table customers add constraint customers_referrer_fk foreign key (referrer_id) references customers (id) on delete no action not enforced',
+        'create or replace trigger customers_referrer_fk_SN_DEL after delete on customers referencing old as o for each row '
+        . 'update customers set referrer_id = null where referrer_id = o.id',
+        'create or replace trigger customers_referrer_fk_SN_INS after insert on customers referencing new as n for each row '
+        . 'when (n.referrer_id is not null and not exists (select 1 from customers where id = n.referrer_id)) '
+        . "signal sqlstate '7F503' set message_text = 'Foreign key customers_referrer_fk: no parent row in customers'",
+        'create or replace trigger customers_referrer_fk_SN_UPD after update of referrer_id on customers referencing new as n for each row '
+        . 'when (n.referrer_id is not null and not exists (select 1 from customers where id = n.referrer_id)) '
+        . "signal sqlstate '7F503' set message_text = 'Foreign key customers_referrer_fk: no parent row in customers'",
     ]);
 });
 
@@ -87,25 +87,25 @@ it('emulates a refused set null key between two tables with a compound key', fun
 it('keeps a set null foreign key the LUW server accepts', function () {
     [$connection, $pdo] = setNullEmulationConnection(refusedFor: null);
 
-    categoriesParentBlueprint($connection)->build();
+    customersReferrerBlueprint($connection)->build();
 
     expect($pdo->preparedQueries)->toBe([
-        'alter table categories add constraint categories_parent_fk foreign key (parent_id) references categories (id) on delete set null',
+        'alter table customers add constraint customers_referrer_fk foreign key (referrer_id) references customers (id) on delete set null',
     ]);
 });
 
 it('rethrows any other error of a set null foreign key on LUW', function () {
     [$connection, $pdo] = setNullEmulationConnection(sqlState: '42704', nativeCode: -204);
 
-    expect(fn () => categoriesParentBlueprint($connection)->build())->toThrow(QueryException::class)
+    expect(fn () => customersReferrerBlueprint($connection)->build())->toThrow(QueryException::class)
         ->and($pdo->preparedQueries)->toHaveCount(1);
 });
 
 it('rethrows a 42915 refusal of a foreign key that does not set null', function () {
     [$connection, $pdo] = setNullEmulationConnection(refusedFor: 'on delete cascade');
 
-    $blueprint = new Blueprint($connection, 'categories', function (Blueprint $table) {
-        $table->foreign('parent_id', 'categories_parent_fk')->references('id')->on('categories')->cascadeOnDelete();
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->foreign('referrer_id', 'customers_referrer_fk')->references('id')->on('customers')->cascadeOnDelete();
     });
 
     expect(fn () => $blueprint->build())->toThrow(QueryException::class)
@@ -115,7 +115,7 @@ it('rethrows a 42915 refusal of a foreign key that does not set null', function 
 it('leaves a refused set null foreign key to the server on IBM i', function () {
     [$connection, $pdo] = setNullEmulationConnection(driver: 'db2_ibmi_odbc');
 
-    expect(fn () => categoriesParentBlueprint($connection)->build())->toThrow(QueryException::class)
+    expect(fn () => customersReferrerBlueprint($connection)->build())->toThrow(QueryException::class)
         ->and($pdo->preparedQueries)->toHaveCount(1);
 });
 
@@ -127,10 +127,10 @@ it('names the emulation triggers after the foreign key within 128 characters', f
 
     $names = $grammar->setNullEmulationTriggerNames($long);
 
-    expect($grammar->setNullEmulationTriggerNames('categories_parent_fk'))->toBe([
-        'delete' => 'categories_parent_fk_SN_DEL',
-        'insert' => 'categories_parent_fk_SN_INS',
-        'update' => 'categories_parent_fk_SN_UPD',
+    expect($grammar->setNullEmulationTriggerNames('customers_referrer_fk'))->toBe([
+        'delete' => 'customers_referrer_fk_SN_DEL',
+        'insert' => 'customers_referrer_fk_SN_INS',
+        'update' => 'customers_referrer_fk_SN_UPD',
     ])
         ->and($names)->toBe($grammar->setNullEmulationTriggerNames($long))
         ->and(array_map('strlen', $names))->each->toBeLessThanOrEqual(128)
@@ -142,19 +142,19 @@ it('names the emulation triggers after the foreign key within 128 characters', f
 it('drops a LUW foreign key with the emulation triggers it may have', function () {
     [$connection] = setNullEmulationConnection(refusedFor: null);
 
-    $blueprint = new Blueprint($connection, 'categories', function (Blueprint $table) {
-        $table->dropForeign('categories_parent_fk');
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->dropForeign('customers_referrer_fk');
     });
 
     expect($blueprint->toSql())->toBe([
-        'alter table categories drop foreign key categories_parent_fk',
+        'alter table customers drop foreign key customers_referrer_fk',
         'begin'
-        . " if exists (select 1 from syscat.triggers where trigschema = current schema and trigname = 'CATEGORIES_PARENT_FK_SN_DEL')"
-        . " then execute immediate 'drop trigger categories_parent_fk_SN_DEL'; end if;"
-        . " if exists (select 1 from syscat.triggers where trigschema = current schema and trigname = 'CATEGORIES_PARENT_FK_SN_INS')"
-        . " then execute immediate 'drop trigger categories_parent_fk_SN_INS'; end if;"
-        . " if exists (select 1 from syscat.triggers where trigschema = current schema and trigname = 'CATEGORIES_PARENT_FK_SN_UPD')"
-        . " then execute immediate 'drop trigger categories_parent_fk_SN_UPD'; end if;"
+        . " if exists (select 1 from syscat.triggers where trigschema = current schema and trigname = 'CUSTOMERS_REFERRER_FK_SN_DEL')"
+        . " then execute immediate 'drop trigger customers_referrer_fk_SN_DEL'; end if;"
+        . " if exists (select 1 from syscat.triggers where trigschema = current schema and trigname = 'CUSTOMERS_REFERRER_FK_SN_INS')"
+        . " then execute immediate 'drop trigger customers_referrer_fk_SN_INS'; end if;"
+        . " if exists (select 1 from syscat.triggers where trigschema = current schema and trigname = 'CUSTOMERS_REFERRER_FK_SN_UPD')"
+        . " then execute immediate 'drop trigger customers_referrer_fk_SN_UPD'; end if;"
         . ' end',
     ]);
 });
@@ -162,9 +162,9 @@ it('drops a LUW foreign key with the emulation triggers it may have', function (
 it('keeps the plain foreign key drop on IBM i', function () {
     [$connection] = setNullEmulationConnection(driver: 'db2_ibmi_odbc', refusedFor: null);
 
-    $blueprint = new Blueprint($connection, 'categories', function (Blueprint $table) {
-        $table->dropForeign('categories_parent_fk');
+    $blueprint = new Blueprint($connection, 'customers', function (Blueprint $table) {
+        $table->dropForeign('customers_referrer_fk');
     });
 
-    expect($blueprint->toSql())->toBe(['alter table categories drop foreign key categories_parent_fk']);
+    expect($blueprint->toSql())->toBe(['alter table customers drop foreign key customers_referrer_fk']);
 });

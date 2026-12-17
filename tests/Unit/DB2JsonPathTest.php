@@ -117,8 +117,8 @@ describe('JSON path queries on LUW', function () {
             ->toBe('select * from products where JSON_VALUE(meta, \'lax $.color\' RETURNING VARCHAR(4000)) = ?')
             ->and($luwQuery()->where('meta->items[0]->sku', 'A')->toSql())
             ->toBe('select * from products where JSON_VALUE(meta, \'lax $.items[0].sku\' RETURNING VARCHAR(4000)) = ?')
-            ->and($luwQuery()->where('meta->"erp-role"', 'A')->toSql())
-            ->toBe('select * from products where JSON_VALUE(meta, \'lax $.erp-role\' RETURNING VARCHAR(4000)) = ?');
+            ->and($luwQuery()->where('meta->"gift-wrap"', 'A')->toSql())
+            ->toBe('select * from products where JSON_VALUE(meta, \'lax $.gift-wrap\' RETURNING VARCHAR(4000)) = ?');
     });
 
     it('keeps quoted on LUW a key that a bare member name cannot hold', function () use ($luwQuery) {
