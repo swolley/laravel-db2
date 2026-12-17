@@ -2,7 +2,9 @@
 
 namespace Easi\DB2\Database\Schema;
 
+use Easi\DB2\Database\Schema\Grammars\DB2ExpressCGrammar;
 use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Fluent;
 use LogicException;
 
@@ -53,6 +55,48 @@ class Blueprint extends \Illuminate\Database\Schema\Blueprint
     public function setReplyListSequenceNumber(int $replyListSequenceNumber): int
     {
         return $this->replyListSequenceNumber = $replyListSequenceNumber;
+    }
+
+    /**
+     * Execute the blueprint against the database.
+     *
+     * On Db2 LUW an ON DELETE SET NULL foreign key that the server refuses with SQLSTATE 42915 (see
+     * DB2ExpressCGrammar::isRefusedDeleteRule()) is created again in its emulated form, a key that is not
+     * enforced plus triggers (see DB2ExpressCGrammar::compileSetNullEmulation()). The server decides: a key it
+     * accepts stays a real one. Every other statement, and every other platform, runs as in Laravel.
+     *
+     * @return void
+     */
+    public function build(): void
+    {
+        if (! $this->grammar instanceof DB2ExpressCGrammar) {
+            parent::build();
+
+            return;
+        }
+
+        $statements = $this->toSql();
+        $setNullForeignKeys = [];
+
+        foreach ($this->commands as $command) {
+            if (! $command->shouldBeSkipped && $this->grammar->isSetNullForeign($command)) {
+                $setNullForeignKeys[$this->grammar->compileForeign($this, $command)] = $command;
+            }
+        }
+
+        foreach ($statements as $statement) {
+            try {
+                $this->connection->statement($statement);
+            } catch (QueryException $exception) {
+                if (! isset($setNullForeignKeys[$statement]) || ! $this->grammar->isRefusedDeleteRule($exception)) {
+                    throw $exception;
+                }
+
+                foreach ($this->grammar->compileSetNullEmulation($this, $setNullForeignKeys[$statement]) as $emulation) {
+                    $this->connection->statement($emulation);
+                }
+            }
+        }
     }
 
     /**

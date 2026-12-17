@@ -2,6 +2,7 @@
 
 namespace Easi\DB2\Database\Schema\Grammars;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Fluent;
 use LogicException;
@@ -21,6 +22,13 @@ use LogicException;
  */
 class DB2ExpressCGrammar extends DB2Grammar
 {
+    /**
+     * The SQLSTATE the triggers of an emulated SET NULL foreign key raise for a key with no parent row.
+     *
+     * Db2 refuses SIGNAL with the 23503 of an enforced key (SQL0435N); 7F503 lies in a class left to applications.
+     */
+    public const SET_NULL_EMULATION_SQLSTATE = '7F503';
+
     protected $modifiers = [
         'Nullable',
         'Default',
@@ -300,6 +308,160 @@ class DB2ExpressCGrammar extends DB2Grammar
             $this->quoteString("alter table {$table} drop unique {$index}"),
             $this->quoteString($this->compileDropIndex($blueprint, $command))
         );
+    }
+
+    /**
+     * Tell whether a foreign key command sets the referencing columns to null when the parent row is deleted.
+     *
+     * @param  Fluent  $command
+     * @return bool
+     */
+    public function isSetNullForeign(Fluent $command): bool
+    {
+        return $command->name === 'foreign'
+            && is_string($command->onDelete)
+            && strtolower(trim($command->onDelete)) === 'set null';
+    }
+
+    /**
+     * Tell whether a query exception is LUW refusing the delete rule of a foreign key.
+     *
+     * SQLSTATE 42915 is the family of delete-rule conflicts LUW checks and Db2 for i does not: a self-referencing
+     * SET NULL on a table another table's delete cascades into (SQL20255N), a SET NULL key closing a delete cycle
+     * (SQL20254N), and the like. A key that is not enforced takes part in no delete rule, so each one of them is
+     * lifted by the emulation.
+     *
+     * @param  QueryException  $exception
+     * @return bool
+     */
+    public function isRefusedDeleteRule(QueryException $exception): bool
+    {
+        return ($exception->errorInfo[0] ?? null) === '42915';
+    }
+
+    /**
+     * Compile the emulation of an ON DELETE SET NULL foreign key that LUW refuses.
+     *
+     * The key is declared NOT ENFORCED with NO ACTION, so it documents the link and takes part in no delete rule.
+     * Three AFTER triggers do the work of the enforced key: after a parent row is deleted, the children that pointed
+     * at it are set to null; after a child row is inserted, or its key columns updated, a key with no parent row
+     * fails the statement with SQLSTATE {@see self::SET_NULL_EMULATION_SQLSTATE}. AFTER triggers run once the
+     * statement has written all its rows, so, as with an enforced key, a statement may insert a parent and its
+     * children together, or a row that is its own parent. A BEFORE DELETE trigger may not update another row
+     * (SQL0797N), and the AFTER DELETE trigger could not run beside an enforced key, which is checked first.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $command
+     * @return list<string>
+     */
+    public function compileSetNullEmulation(Blueprint $blueprint, Fluent $command): array
+    {
+        $declared = clone $command;
+        $declared->onDelete = 'no action';
+        $foreignKey = parent::compileForeign($blueprint, $declared) . ' not enforced';
+        $command->index = $declared->index;
+
+        $child = $this->wrapTable($blueprint);
+        $parent = $this->wrapTable($command->on);
+        $columns = array_map(fn ($column) => $this->wrap($column), (array) $command->columns);
+        $references = array_map(fn ($column) => $this->wrap($column), (array) $command->references);
+        $names = $this->setNullEmulationTriggerNames($command->index);
+        $schema = $this->setNullEmulationTriggerSchema($blueprint);
+
+        $nulls = implode(', ', array_map(fn ($column) => "{$column} = null", $columns));
+        $deletedParent = implode(' and ', array_map(
+            fn ($column, $reference) => "{$column} = o.{$reference}",
+            $columns,
+            $references
+        ));
+        $missingParent = sprintf(
+            '%s and not exists (select 1 from %s where %s)',
+            implode(' and ', array_map(fn ($column) => "n.{$column} is not null", $columns)),
+            $parent,
+            implode(' and ', array_map(fn ($column, $reference) => "{$reference} = n.{$column}", $columns, $references))
+        );
+        $signal = sprintf(
+            "signal sqlstate '%s' set message_text = %s",
+            self::SET_NULL_EMULATION_SQLSTATE,
+            $this->quoteString(substr("Foreign key {$command->index}: no parent row in " . $command->on, 0, 70))
+        );
+
+        return [
+            $foreignKey,
+            "create or replace trigger {$schema}{$names['delete']} after delete on {$parent} referencing old as o for each row "
+            . "update {$child} set {$nulls} where {$deletedParent}",
+            "create or replace trigger {$schema}{$names['insert']} after insert on {$child} referencing new as n for each row "
+            . "when ({$missingParent}) {$signal}",
+            "create or replace trigger {$schema}{$names['update']} after update of " . implode(', ', $columns)
+            . " on {$child} referencing new as n for each row when ({$missingParent}) {$signal}",
+        ];
+    }
+
+    /**
+     * Get the names of the three triggers that emulate a SET NULL foreign key, derived from the key name.
+     *
+     * A name that would pass the 128 characters of a Db2 identifier is cut and given a hash of the full key name,
+     * so two long keys that share their first characters still get distinct triggers.
+     *
+     * @param  string  $foreignKey
+     * @return array{delete: string, insert: string, update: string}
+     */
+    public function setNullEmulationTriggerNames(string $foreignKey): array
+    {
+        $suffixLength = 7;
+        $base = $foreignKey;
+
+        if (strlen($base) + $suffixLength > 128) {
+            $base = substr($base, 0, 128 - $suffixLength - 9) . '_' . substr(sha1(strtoupper($foreignKey)), 0, 8);
+        }
+
+        return [
+            'delete' => $base . '_SN_DEL',
+            'insert' => $base . '_SN_INS',
+            'update' => $base . '_SN_UPD',
+        ];
+    }
+
+    /**
+     * Compile a drop foreign key command.
+     *
+     * A key that was emulated (see compileSetNullEmulation()) leaves three triggers behind, which a compound
+     * statement drops when they exist; for any other key it finds none.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $command
+     * @return array<int, string>
+     */
+    public function compileDropForeign(Blueprint $blueprint, Fluent $command): array
+    {
+        $dropForeign = parent::compileDropForeign($blueprint, $command);
+        $schema = $this->setNullEmulationTriggerSchema($blueprint);
+        $catalogSchema = $schema === '' ? 'current schema' : $this->quoteString(strtoupper(rtrim($schema, '.')));
+        $drops = '';
+
+        foreach ($this->setNullEmulationTriggerNames($command->index) as $trigger) {
+            $drops .= sprintf(
+                ' if exists (select 1 from syscat.triggers where trigschema = %s and trigname = %s) then execute immediate %s; end if;',
+                $catalogSchema,
+                $this->quoteString(strtoupper($trigger)),
+                $this->quoteString("drop trigger {$schema}{$trigger}")
+            );
+        }
+
+        return [$dropForeign, 'begin' . $drops . ' end'];
+    }
+
+    /**
+     * Get the schema prefix ("schema.") of the emulation triggers: the schema of a qualified table, else none.
+     *
+     * @param  Blueprint  $blueprint
+     * @return string
+     */
+    protected function setNullEmulationTriggerSchema(Blueprint $blueprint): string
+    {
+        $segments = explode('.', $this->connection->getTablePrefix() . $blueprint->getTable());
+
+        return count($segments) > 1 ? $segments[0] . '.' : '';
     }
 
     /**
