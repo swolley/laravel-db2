@@ -560,11 +560,46 @@ class DB2Grammar extends Grammar
      */
     protected function wrapJsonPathSegment($segment): string
     {
+        if ($this->connection->getConfig('driver') === 'db2_expressc_odbc') {
+            return $this->wrapLuwJsonPathSegment($segment);
+        }
+
         if (strlen($segment) > 1 && str_starts_with($segment, '"') && str_ends_with($segment, '"')) {
             return $segment;
         }
 
         return parent::wrapJsonPathSegment($segment);
+    }
+
+    /**
+     * Wrap a JSON path segment for Db2 LUW, which reads a double-quoted key as a name that includes the quotes.
+     *
+     * A key is written bare, quoted by the caller or not, with its array indexes after it. A key that a bare member
+     * name cannot hold (whitespace, a dot, a quote, a bracket or a dollar sign) keeps its quotes: LUW finds no member
+     * for it, so such a key cannot be addressed on LUW.
+     *
+     * @param  string  $segment
+     * @return string
+     */
+    protected function wrapLuwJsonPathSegment(string $segment): string
+    {
+        $key = $segment;
+        $indexes = '';
+
+        if (preg_match('/(\[[^\]]+\])+$/', $segment, $parts) === 1) {
+            $indexes = $parts[0];
+            $key = substr($segment, 0, -strlen($indexes));
+        }
+
+        if (strlen($key) > 1 && str_starts_with($key, '"') && str_ends_with($key, '"')) {
+            $key = substr($key, 1, -1);
+        }
+
+        if ($key === '' || preg_match('/^[^\s."\'\[\]$]+$/u', $key) === 1) {
+            return $key . $indexes;
+        }
+
+        return '"' . $key . '"' . $indexes;
     }
 
     /**
