@@ -181,6 +181,19 @@ Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc`
   in a unique index, and the clause leaves out the rows whose key is all null, so a single nullable column takes any
   number of nulls, while a null beside a value is still compared. Otherwise the key stays a constraint, which is what a
   foreign key can reference. `dropUnique()` drops whichever of the two exists.
+- `nullOnDelete()` foreign keys: LUW refuses some ON DELETE SET NULL keys that the other servers accept, with SQLSTATE
+  `42915`: a self-referencing key on a table that another table's delete cascades into (`SQL20255N`), or a key that
+  closes a delete cycle (`SQL20254N`). The schema builder tries the real key first; when LUW refuses it with `42915`,
+  it creates the key `on delete no action not enforced` plus three AFTER triggers named after it (`<key>_SN_DEL`,
+  `<key>_SN_INS`, `<key>_SN_UPD`; a key name too long for them is cut and given a hash): deleting a parent row sets its
+  children's key to null, and inserting or updating a child whose key has no parent row fails the statement with
+  SQLSTATE `7F503` (Db2 does not let a trigger signal the `23503` of an enforced key). A key LUW accepts stays a real
+  one, and IBM i and z/OS are untouched. `dropForeign()` drops the triggers with the key, and `dropAllTables()` drops
+  every trigger. Limits: integrity is checked by triggers, so it is not race-proof as an enforced key is (two
+  transactions can still leave an orphan); updating a parent's key is not checked; the catalog and
+  `Schema::getForeignKeys()` report the key as declared, NOT ENFORCED with NO ACTION; and dropping the table on one
+  side of an emulated key between two tables, without `dropForeign()` first, leaves the trigger on the other side
+  inoperative until the key is created again.
 
 ### Queue Configuration
 Simply set database connection driver value to ``'db2_odbc'`` in ``config/queue.php`` file:

@@ -578,12 +578,14 @@ class DB2Grammar extends Grammar
     /**
      * Compile a drop foreign key command.
      *
+     * A single statement here; a subclass may add more (the LUW grammar drops the triggers of an emulated key).
+     *
      * @param Blueprint $blueprint
      * @param Fluent $command
      *
-     * @return string
+     * @return array|string
      */
-    public function compileDropForeign(Blueprint $blueprint, Fluent $command): string
+    public function compileDropForeign(Blueprint $blueprint, Fluent $command): array|string
     {
         $table = $this->wrapTable($blueprint);
 
