@@ -105,3 +105,24 @@ describe('JSON path queries', function () {
         expect($query->getBindings())->toBe([1]);
     });
 });
+
+describe('JSON path queries on LUW', function () {
+    $luwQuery = fn (): \Illuminate\Database\Query\Builder => (new DB2Connection(new FakePDO(), 'TESTDB', '', [
+        'driver' => 'db2_expressc_odbc',
+        'schema' => 'test',
+    ]))->table('products');
+
+    it('leaves the keys of a LUW path bare, since LUW reads a quoted key as a name with quotes', function () use ($luwQuery) {
+        expect($luwQuery()->where('meta->color', 'red')->toSql())
+            ->toBe('select * from products where JSON_VALUE(meta, \'lax $.color\' RETURNING VARCHAR(4000)) = ?')
+            ->and($luwQuery()->where('meta->items[0]->sku', 'A')->toSql())
+            ->toBe('select * from products where JSON_VALUE(meta, \'lax $.items[0].sku\' RETURNING VARCHAR(4000)) = ?')
+            ->and($luwQuery()->where('meta->"erp-role"', 'A')->toSql())
+            ->toBe('select * from products where JSON_VALUE(meta, \'lax $.erp-role\' RETURNING VARCHAR(4000)) = ?');
+    });
+
+    it('keeps quoted on LUW a key that a bare member name cannot hold', function () use ($luwQuery) {
+        expect($luwQuery()->where('meta->"a.b"', 'A')->toSql())
+            ->toBe('select * from products where JSON_VALUE(meta, \'lax $."a.b"\' RETURNING VARCHAR(4000)) = ?');
+    });
+});
