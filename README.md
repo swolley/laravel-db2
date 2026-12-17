@@ -181,6 +181,13 @@ Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc`
   in a unique index, and the clause leaves out the rows whose key is all null, so a single nullable column takes any
   number of nulls, while a null beside a value is still compared. Otherwise the key stays a constraint, which is what a
   foreign key can reference. `dropUnique()` drops whichever of the two exists.
+- Timestamps: `timestamp()` and `dateTime()` compile to `timestamp(<precision>)`, 0 unless the blueprint asks for more,
+  because a bare TIMESTAMP is TIMESTAMP(6) on LUW: a `current timestamp` default would store microseconds while the
+  values Laravel binds stop at the second, so a row written a moment ago would compare as later than `now()`.
+- JSON paths: keys are written bare (`'lax $.meta.items[0]'`), because LUW reads a double-quoted key as a name that
+  includes the quotes and finds no member. A key that a bare member name cannot hold (whitespace, a dot, a quote, a
+  bracket, `$`) keeps its quotes and cannot be addressed on LUW. `whereJsonContains()` and `whereJsonLength()` compile to
+  a JSON_TABLE that LUW does not accept yet (it requires `strict` paths and an ON ERROR clause).
 - `nullOnDelete()` foreign keys: LUW refuses some ON DELETE SET NULL keys that the other servers accept, with SQLSTATE
   `42915`: a self-referencing key on a table that another table's delete cascades into (`SQL20255N`), or a key that
   closes a delete cycle (`SQL20254N`). The schema builder tries the real key first; when LUW refuses it with `42915`,
