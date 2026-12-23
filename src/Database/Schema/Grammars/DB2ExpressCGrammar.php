@@ -4,6 +4,7 @@ namespace Easi\DB2\Database\Schema\Grammars;
 
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Database\Schema\ColumnDefinition;
 use Illuminate\Support\Fluent;
 use LogicException;
 
@@ -477,6 +478,77 @@ class DB2ExpressCGrammar extends DB2Grammar
             if ($column->nullable && in_array($column->name, $columns, true)) {
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    /**
+     * Compile a drop column command.
+     *
+     * On LUW a dropped column leaves the table reorg-pending: until it is reorganised, LUW refuses inserts, deletes,
+     * new indexes and most other access to it with SQL0668N reason code 7. A REORG TABLE through SYSPROC.ADMIN_CMD
+     * follows the drop, so the table is usable again by the next statement. Consecutive drop column commands of a
+     * blueprint (dropColumn() called more than once, dropTimestamps() beside dropSoftDeletes()) share one REORG,
+     * after the last of them; a command of another kind after a drop finds the table reorganised.
+     *
+     * ADMIN_CMD commits the open unit of work before the REORG starts, so a drop column cannot be rolled back with
+     * the statements that ran before it, inside a migration transaction or not.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $command
+     * @return array<int, string>
+     */
+    public function compileDropColumn(Blueprint $blueprint, Fluent $command): array
+    {
+        $statements = (array) parent::compileDropColumn($blueprint, $command);
+
+        if (!$this->nextCommandDropsColumns($blueprint, $command)) {
+            $statements[] = $this->compileReorgTable($blueprint);
+        }
+
+        return $statements;
+    }
+
+    /**
+     * Compile the REORG of the blueprint's table through SYSPROC.ADMIN_CMD.
+     *
+     * The table is named as the other statements of the blueprint name it: a table without a schema is
+     * reorganised in the current schema, as it was altered there.
+     *
+     * @param  Blueprint  $blueprint
+     * @return string
+     */
+    public function compileReorgTable(Blueprint $blueprint): string
+    {
+        return "CALL SYSPROC.ADMIN_CMD('REORG TABLE " . str_replace("'", "''", $this->wrapTable($blueprint)) . "')";
+    }
+
+    /**
+     * Whether the blueprint drops columns of the table again before it runs a command of another kind.
+     *
+     * A dropped index does not end the run: LUW drops an index of a reorg-pending table, so the indexes a
+     * rollback drops between its columns share the REORG after the last column.
+     *
+     * @param  Blueprint  $blueprint
+     * @param  Fluent  $command
+     * @return bool
+     */
+    protected function nextCommandDropsColumns(Blueprint $blueprint, Fluent $command): bool
+    {
+        $commands = $blueprint->getCommands();
+        $position = array_search($command, $commands, true);
+
+        if ($position === false) {
+            return false;
+        }
+
+        foreach (array_slice($commands, $position + 1) as $next) {
+            if ($next->shouldBeSkipped || (!$next instanceof ColumnDefinition && $next->name === 'dropIndex')) {
+                continue;
+            }
+
+            return !$next instanceof ColumnDefinition && $next->name === 'dropColumn';
         }
 
         return false;

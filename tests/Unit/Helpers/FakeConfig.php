@@ -2,12 +2,15 @@
 
 namespace Tests\Unit\Helpers;
 
+use ArrayAccess;
 use Illuminate\Support\Arr;
 
 /**
  * Minimal stand-in for Illuminate\Config\Repository, which this package does not require.
+ *
+ * @implements ArrayAccess<string, mixed>
  */
-class FakeConfig
+class FakeConfig implements ArrayAccess
 {
     /**
      * @param array<string, mixed> $items
@@ -24,5 +27,25 @@ class FakeConfig
     public function set(string $key, mixed $value): void
     {
         Arr::set($this->items, $key, $value);
+    }
+
+    public function offsetExists(mixed $key): bool
+    {
+        return Arr::has($this->items, $key);
+    }
+
+    public function offsetGet(mixed $key): mixed
+    {
+        return $this->get($key);
+    }
+
+    public function offsetSet(mixed $key, mixed $value): void
+    {
+        $this->set($key, $value);
+    }
+
+    public function offsetUnset(mixed $key): void
+    {
+        $this->set($key, null);
     }
 }
