@@ -158,6 +158,12 @@ $ php artisan vendor:publish
 Set your laravel-db2 credentials in ``config/db2.php``
 the same way as above
 
+#### Connections declared at runtime
+The drivers are registered by driver name, not by connection name, so a connection with a Db2 driver resolves whatever
+its name and whenever it is added to ``database.connections`` (for example a copy of a configured connection under a
+new name), and through ``DB::connectUsing()`` and ``DB::build()`` as well. Its options, ``schema`` and
+``from_encoding`` are read from its own configuration, as for a configured one.
+
 ### Db2 LUW (`db2_expressc_odbc`)
 
 Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc` and `db2_ibmi_ibm`.

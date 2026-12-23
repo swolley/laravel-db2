@@ -12,6 +12,8 @@ use Easi\DB2\Database\Gateway\GatewayConnection;
 use Easi\DB2\Database\Gateway\Transport\FakeTransport;
 use Easi\DB2\Database\Gateway\Transport\SocketTransport;
 use Easi\DB2\Queue\DB2Connector;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Connectors\ConnectorInterface;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Queue\QueueManager;
 use Illuminate\Support\ServiceProvider;
@@ -29,6 +31,18 @@ class DB2ServiceProvider extends ServiceProvider
      * @var bool
      */
     protected bool $defer = false;
+
+    /**
+     * The Db2 drivers this provider resolves, for a connection of any name.
+     *
+     * @var list<string>
+     */
+    public const DRIVERS = [
+        'db2_ibmi_odbc',
+        'db2_ibmi_ibm',
+        'db2_zos_odbc',
+        'db2_expressc_odbc',
+    ];
 
     /**
      * Bootstrap the application events.
@@ -55,27 +69,13 @@ class DB2ServiceProvider extends ServiceProvider
         // Add my database configurations to the default set of configurations
         $config->set('database.connections', array_merge($conns, $config->get('database.connections')));
 
-        // Extend the connections with pdo_odbc and pdo_ibm drivers
-        $db2Connections = [];
-        foreach ($config->get('database.connections') as $conn => $connConfig) {
-            // Only use configurations that feature an "odbc", "ibm" or "odbczos" driver
-            if (isset($connConfig['driver']) && in_array($connConfig['driver'], [
-                    'db2_ibmi_odbc',
-                    'db2_ibmi_ibm',
-                    'db2_zos_odbc',
-                    'db2_expressc_odbc',
-                ])
-            ) {
-                $db2Connections[] = $conn;
-            }
-        }
-
-        $extendManager = function (DatabaseManager $manager) use ($db2Connections): void {
-            foreach ($db2Connections as $conn) {
-                // Create a connector
-                $manager->extend($conn, function ($config, $name) {
+        // Registered by driver, not by connection name, so a Db2 connection declared after this provider registered
+        // (a copy of a configured one under a new name, a connection a test declares) resolves too.
+        $extendManager = function (DatabaseManager $manager): void {
+            foreach (self::DRIVERS as $driver) {
+                $manager->extend($driver, function (array $config, string $name) {
                     $config['name'] = $name;
-                    $connector = static::connectorFor($config['driver']);
+                    $connector = $this->app->make('db.connector.' . $config['driver']);
 
                     $db2Connection = $connector->connect($config);
 
@@ -100,6 +100,17 @@ class DB2ServiceProvider extends ServiceProvider
         }
 
         $this->app->afterResolving('db', $extendManager);
+
+        // DB::connectUsing() and DB::build() go to the connection factory without the manager's extensions: the
+        // factory takes the connector bound as db.connector.<driver>, which the extensions above use too, and the
+        // connection resolver of the driver.
+        foreach (self::DRIVERS as $driver) {
+            $this->app->bind('db.connector.' . $driver, fn (): ConnectorInterface => static::connectorFor($driver));
+
+            Connection::resolverFor($driver, function ($connection, $database, $prefix, array $config): DB2Connection {
+                return new DB2Connection($connection, $database, $prefix, $config);
+            });
+        }
 
         $this->app->extend(
             'queue',

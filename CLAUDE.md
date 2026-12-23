@@ -27,8 +27,8 @@ Note: `composer.lock` is committed but `composer.json` and the lock are sometime
 
 The flow from config to a usable connection spans several files; understanding this chain is the key to the codebase:
 
-1. **`DB2ServiceProvider::register()`** merges `config/db2.php` connections into Laravel's `database.connections`, then for every connection whose `driver` is one of `db2_ibmi_odbc`, `db2_ibmi_ibm`, `db2_zos_odbc`, `db2_expressc_odbc`, it calls `$this->app['db']->extend()` to register a resolver.
-2. The resolver picks a **Connector** by driver and returns a **`DB2Connection`**:
+1. **`DB2ServiceProvider::register()`** merges `config/db2.php` connections into Laravel's `database.connections`, then registers a resolver per driver of `DB2ServiceProvider::DRIVERS` (`db2_ibmi_odbc`, `db2_ibmi_ibm`, `db2_zos_odbc`, `db2_expressc_odbc`), not per connection name, so a connection declared at runtime under any name resolves too: `$this->app['db']->extend(<driver>)` for `DB::connection()`, plus the `db.connector.<driver>` binding and `Connection::resolverFor(<driver>)` for the connection factory (`DB::connectUsing()`, `DB::build()`), which skips the manager's extensions.
+2. The resolver takes the **Connector** bound for the driver (`connectorFor()`) and returns a **`DB2Connection`**:
    - `db2_ibmi_odbc` → `ODBCConnector`
    - `db2_expressc_odbc` → `ODBCExpressCConnector` (Data Server Driver DSN: `DATABASE`, `HOSTNAME`, `PORT`, `PROTOCOL`)
    - `db2_zos_odbc` → `ODBCZOSConnector`
@@ -36,7 +36,7 @@ The flow from config to a usable connection spans several files; understanding t
 3. **Connectors** (`src/Database/Connectors/`) build the PDO DSN and open the PDO handle. All extend `DB2Connector` (which extends Illuminate's `Connector`). `ODBCConnector::getDsn()` assembles an `odbc:` DSN and appends every entry from the config's `odbc_keywords` array as `KEY=value` pairs — this is how IBM i ODBC tuning flags reach the driver. After connecting, the connector issues `SET SCHEMA`.
 4. **`DB2Connection`** (extends Illuminate `Connection`) is the hub. It selects the grammar/processor trio based on `config['driver']` and wires DB2-specific behavior.
 
-When adding support for a new driver variant, you must touch all of: the driver-name allowlist in `DB2ServiceProvider`, the connector switch, and the grammar/processor selection in `DB2Connection`.
+When adding support for a new driver variant, you must touch all of: `DB2ServiceProvider::DRIVERS`, the connector switch, and the grammar/processor selection in `DB2Connection`.
 
 ## DB2-specific behavior worth knowing
 
