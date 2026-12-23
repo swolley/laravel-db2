@@ -78,6 +78,42 @@ describe('drop column on Db2 LUW', function () {
         ]);
     });
 
+    it('drops the indexes between the drops of a run and reorganises once after its last drop', function () {
+        $blueprint = new Blueprint(reorgTestConnection(), 'orders', function (Blueprint $table) {
+            $table->dropIndex('orders_note_idx');
+            $table->dropColumn('note');
+            $table->dropIndex('orders_locked_at_idx');
+            $table->dropColumn('locked_at');
+            $table->dropIndex('orders_shipped_at_idx');
+            $table->dropColumn('shipped_at');
+        });
+
+        expect($blueprint->toSql())->toBe([
+            'drop index orders_note_idx',
+            'alter table orders drop note',
+            'drop index orders_locked_at_idx',
+            'alter table orders drop locked_at',
+            'drop index orders_shipped_at_idx',
+            'alter table orders drop shipped_at',
+            "CALL SYSPROC.ADMIN_CMD('REORG TABLE orders')",
+        ]);
+    });
+
+    it('reorganises before an index dropped after the last drop of a run', function () {
+        $blueprint = new Blueprint(reorgTestConnection(), 'orders', function (Blueprint $table) {
+            $table->dropColumn('note');
+            $table->dropIndex('orders_total_idx');
+            $table->index('channel');
+        });
+
+        expect($blueprint->toSql())->toBe([
+            'alter table orders drop note',
+            "CALL SYSPROC.ADMIN_CMD('REORG TABLE orders')",
+            'drop index orders_total_idx',
+            'create index orders_channel_index on orders(channel)',
+        ]);
+    });
+
     it('names the table in the REORG as the alter names it', function (array $config, string $table, string $alter, string $reorg) {
         $blueprint = new Blueprint(reorgTestConnection('db2_expressc_odbc', $config), $table, function (Blueprint $table) {
             $table->dropColumn('sku');

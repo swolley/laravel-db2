@@ -525,7 +525,10 @@ class DB2ExpressCGrammar extends DB2Grammar
     }
 
     /**
-     * Whether the command the blueprint runs after the given one drops columns of the table too.
+     * Whether the blueprint drops columns of the table again before it runs a command of another kind.
+     *
+     * A dropped index does not end the run: LUW drops an index of a reorg-pending table, so the indexes a
+     * rollback drops between its columns share the REORG after the last column.
      *
      * @param  Blueprint  $blueprint
      * @param  Fluent  $command
@@ -541,7 +544,7 @@ class DB2ExpressCGrammar extends DB2Grammar
         }
 
         foreach (array_slice($commands, $position + 1) as $next) {
-            if ($next->shouldBeSkipped) {
+            if ($next->shouldBeSkipped || (!$next instanceof ColumnDefinition && $next->name === 'dropIndex')) {
                 continue;
             }
 

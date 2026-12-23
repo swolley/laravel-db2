@@ -186,8 +186,9 @@ Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc`
   deletes, new indexes and most other access to it (`SQL0668N` reason code 7) until it is reorganised. `dropColumn()`
   (and `dropTimestamps()`, `dropSoftDeletes()` and the like) is followed by
   `CALL SYSPROC.ADMIN_CMD('REORG TABLE <table>')`, the table named as the alter names it, so an unqualified table is
-  reorganised in the current schema. Consecutive drops of one blueprint share one REORG, after the last of them; a
-  command of another kind after a drop runs on the reorganised table. `ADMIN_CMD` commits the open unit of work before
+  reorganised in the current schema. Consecutive drops of one blueprint share one REORG, after the last of them, and
+  so do the indexes dropped between them, since LUW drops an index of a reorg-pending table; a command of another
+  kind after a drop runs on the reorganised table. `ADMIN_CMD` commits the open unit of work before
   the REORG, so a drop column is not rolled back with the statements before it, inside a migration transaction or not,
   and the user needs the authority to reorganise the table. IBM i and z/OS keep the single `alter table`. The other
   alters the schema grammar emits on LUW (adding columns, keys, indexes and foreign keys, dropping them, dropping a
