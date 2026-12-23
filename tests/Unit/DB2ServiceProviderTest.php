@@ -2,6 +2,10 @@
 
 namespace Tests\Unit;
 
+use Easi\DB2\Database\Connectors\IBMConnector;
+use Easi\DB2\Database\Connectors\ODBCConnector;
+use Easi\DB2\Database\Connectors\ODBCExpressCConnector;
+use Easi\DB2\Database\Connectors\ODBCZOSConnector;
 use Easi\DB2\Database\DB2Connection;
 use Easi\DB2\Database\Schema\Grammars\DB2ExpressCGrammar;
 use Easi\DB2\Database\Schema\Grammars\DB2Grammar;
@@ -10,9 +14,9 @@ use Illuminate\Container\Container;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Connectors\ConnectionFactory;
 use Illuminate\Database\DatabaseManager;
+use PDO;
 use Tests\Unit\Helpers\FakeConfig;
 use Tests\Unit\Helpers\FakeConnector;
-use PDO;
 use Tests\Unit\Helpers\FakePDO;
 
 function providerTestContainer(): Container
@@ -163,14 +167,36 @@ describe('connections declared after the provider registered', function () {
             ->and($connector->configs[0]['schema'])->toBe('inventory');
     });
 
-    it('binds the connector of each Db2 driver for the connection factory', function () {
+    it('resolves a Db2 connection made with build(), which skips the extensions', function () {
+        $connector = new FakeConnector();
+        $app = runtimeConnectionContainer('db2_zos_odbc', $connector);
+
+        $connection = $app->make('db')->build(runtimeConnectionConfig('db2_zos_odbc'));
+
+        expect($connection)->toBeInstanceOf(DB2Connection::class)
+            ->and($connection->getDriverName())->toBe('db2_zos_odbc')
+            ->and($connection->getPdo())->toBeInstanceOf(FakePDO::class)
+            ->and($connector->configs[0]['schema'])->toBe('inventory');
+    });
+
+    it('binds the connector of each Db2 driver for the connection factory', function (string $driver, string $connector) {
         $app = providerTestContainer();
         (new DB2ServiceProvider($app))->register();
 
-        foreach (DB2ServiceProvider::DRIVERS as $driver) {
-            expect($app->bound('db.connector.' . $driver))->toBeTrue()
-                ->and(Connection::getResolver($driver))->not->toBeNull();
-        }
+        expect(get_class($app->make('db.connector.' . $driver)))->toBe($connector)
+            ->and(Connection::getResolver($driver))->not->toBeNull();
+    })->with([
+        'IBM i ODBC' => ['db2_ibmi_odbc', ODBCConnector::class],
+        'IBM i ibm' => ['db2_ibmi_ibm', IBMConnector::class],
+        'z/OS' => ['db2_zos_odbc', ODBCZOSConnector::class],
+        'LUW' => ['db2_expressc_odbc', ODBCExpressCConnector::class],
+    ]);
+
+    it('binds a connector for every driver it extends', function () {
+        $app = providerTestContainer();
+        (new DB2ServiceProvider($app))->register();
+
+        expect(array_values(array_filter(DB2ServiceProvider::DRIVERS, fn (string $driver): bool => $app->bound('db.connector.' . $driver))))
+            ->toBe(DB2ServiceProvider::DRIVERS);
     });
 });
-
