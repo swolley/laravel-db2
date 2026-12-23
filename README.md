@@ -176,6 +176,17 @@ Use the driver name `db2_expressc_odbc` for Db2 LUW. IBM i keeps `db2_ibmi_odbc`
   ['IgnoreWarnings' => 0]` to get them back.
 - Adding a NOT NULL column without a default: LUW refuses it even on an empty table (`SQL0193N`), so the column is
   added `with default`, which fills existing rows with the default of the type, and the default is dropped again.
+- Dropping a column: LUW leaves the table reorg-pending after `alter table ... drop <column>`, and refuses inserts,
+  deletes, new indexes and most other access to it (`SQL0668N` reason code 7) until it is reorganised. `dropColumn()`
+  (and `dropTimestamps()`, `dropSoftDeletes()` and the like) is followed by
+  `CALL SYSPROC.ADMIN_CMD('REORG TABLE <table>')`, the table named as the alter names it, so an unqualified table is
+  reorganised in the current schema. Consecutive drops of one blueprint share one REORG, after the last of them; a
+  command of another kind after a drop runs on the reorganised table. `ADMIN_CMD` commits the open unit of work before
+  the REORG, so a drop column is not rolled back with the statements before it, inside a migration transaction or not,
+  and the user needs the authority to reorganise the table. IBM i and z/OS keep the single `alter table`. The other
+  alters the schema grammar emits on LUW (adding columns, keys, indexes and foreign keys, dropping them, dropping a
+  default) leave no REORG pending; a hand-written `alter column ... set not null` or `drop not null` does, and needs
+  its own REORG.
 - Unique keys: LUW refuses a unique constraint over a nullable column (`SQL0542N`). When the blueprint declares a key
   column nullable, `unique()` compiles to `create unique index ... exclude null keys`: LUW counts nulls as equal values
   in a unique index, and the clause leaves out the rows whose key is all null, so a single nullable column takes any

@@ -504,12 +504,14 @@ class DB2Grammar extends Grammar
     /**
      * Compile a drop column command.
      *
+     * A single statement here; a subclass may add more (the LUW grammar reorganises the table after it).
+     *
      * @param Blueprint $blueprint
      * @param Fluent $command
      *
-     * @return string
+     * @return array|string
      */
-    public function compileDropColumn(Blueprint $blueprint, Fluent $command): string
+    public function compileDropColumn(Blueprint $blueprint, Fluent $command): array|string
     {
         $columns = $this->prefixArray('drop', $this->wrapArray($command->columns));
         $table = $this->wrapTable($blueprint);
